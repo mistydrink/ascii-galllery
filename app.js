@@ -11,7 +11,7 @@ const home = $("home"), list = $("gallery"), maker = $("maker"), viewer = $("vie
 const art = $("viewer-art"), title = $("viewer-name"), back = $("back"), credit = $("credit");
 const sourceFile = $("source-file"), sourceCode = $("source-code"), sourceCopy = $("source-copy"), sourceLink = $("source-link");
 const navGallery = $("nav-gallery"), navMaker = $("nav-maker");
-const heroCanvas = $("hero-art"), preview = $("preview"), previewArt = $("preview-art");
+const heroCanvas = $("hero-art"), preview = $("preview"), previewArt = $("preview-art"), header = $("top"), skip = $("skip");
 const touch = matchMedia("(hover: none)").matches;
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let opener = null, pushed = false, live = null, hero = null, prev = null, prevId = null;
@@ -87,6 +87,7 @@ document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
 
 const parallax = () => {
   const y = scrollY, h = innerHeight;
+  header.classList.toggle("solid", !home.hidden && y > h * 0.7);
   if (!still && y < h * 1.2) {
     heroCanvas.style.transform = `translate3d(0, ${y * 0.35}px, 0)`;
     heroCanvas.style.opacity = String(Math.max(0, 1 - y / (h * 0.9)));
@@ -99,6 +100,7 @@ const open = (id, push = true) => {
   if (!p) return;
   opener = list.querySelector(`[data-id="${id}"]`);
   title.textContent = p.name;
+  art.setAttribute("aria-label", p.name);
   art.className = `viewer-art${p.cursor ? ` ${p.cursor}` : ""}`;
   credit.replaceChildren();
   credit.hidden = !p.credit;
@@ -113,6 +115,7 @@ const open = (id, push = true) => {
   sourceCode.textContent = `ASCII.register("${p.id}", ${ASCII.pieces[p.id].toString()});\n`;
   viewer.hidden = false;
   viewer.scrollTop = 0;
+  for (const el of [home, maker, header, skip]) el.inert = true;
   document.body.style.overflow = "hidden";
   pauseHome(true);
   live?.stop();
@@ -127,6 +130,7 @@ const close = (pop = false) => {
   live?.stop();
   live = null;
   viewer.hidden = true;
+  for (const el of [home, maker, header, skip]) el.inert = false;
   document.body.style.overflow = "";
   if (maker.hidden) pauseHome(false);
   if (opener) opener.focus({ preventScroll: true });
@@ -155,6 +159,7 @@ const showMaker = (on) => {
   else { navGallery.setAttribute("aria-current", "page"); navMaker.removeAttribute("aria-current"); }
   if (on) { pauseHome(true); Maker.start(); scrollTo(0, 0); }
   else { Maker.stop(); if (viewer.hidden) pauseHome(false); }
+  header.classList.toggle("solid", on || scrollY > innerHeight * 0.7);
 };
 
 const route = () => {
