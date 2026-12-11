@@ -1,7 +1,7 @@
 const pieces = [
   { id: "frost", name: "Frost" },
-  { id: "rose", name: "Rose" },
-  { id: "blackhole", name: "Black Hole" },
+  { id: "rose", name: "Rose", cursor: "tap" },
+  { id: "blackhole", name: "Black Hole", cursor: "drag" },
 ];
 
 const gallery = document.getElementById("gallery");
@@ -9,9 +9,12 @@ const viewer = document.getElementById("viewer");
 const art = document.getElementById("viewer-art");
 const title = document.getElementById("viewer-name");
 const back = document.getElementById("back");
-const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const tiles = new Map();
 let opener = null;
 let pushed = false;
+let live = null;
+
+const mountTile = (p, canvas) => ASCII.mount(canvas, p.id, { quality: 0.45, fps: 20 });
 
 for (const p of pieces) {
   const tile = document.createElement("button");
@@ -19,30 +22,35 @@ for (const p of pieces) {
   tile.type = "button";
   tile.dataset.id = p.id;
   tile.setAttribute("aria-label", p.name);
-  const media = document.createElement(still ? "img" : "video");
-  if (still) {
-    media.src = `renders/${p.id}.jpg`;
-    media.alt = "";
-  } else {
-    Object.assign(media, { src: `renders/${p.id}.mp4`, poster: `renders/${p.id}.jpg`, muted: true, loop: true, playsInline: true, autoplay: true, preload: "metadata" });
-  }
+  const canvas = document.createElement("canvas");
+  canvas.setAttribute("aria-hidden", "true");
   const chip = document.createElement("span");
   chip.className = "chip";
   chip.textContent = p.name;
-  tile.append(media, chip);
+  tile.append(canvas, chip);
   gallery.append(tile);
+  tiles.set(p.id, { canvas, handle: mountTile(p, canvas) });
 }
+
+const pauseTiles = (on) => {
+  for (const p of pieces) {
+    const t = tiles.get(p.id);
+    if (on) { t.handle?.stop(); t.handle = null; }
+    else if (!t.handle) t.handle = mountTile(p, t.canvas);
+  }
+};
 
 const open = (id, push = true) => {
   const p = pieces.find((x) => x.id === id);
   if (!p) return;
   opener = gallery.querySelector(`[data-id="${id}"]`);
   title.textContent = p.name;
-  art.poster = `renders/${p.id}.jpg`;
-  art.src = `renders/${p.id}.mp4`;
+  art.className = `viewer-art${p.cursor ? ` ${p.cursor}` : ""}`;
   viewer.hidden = false;
   document.body.style.overflow = "hidden";
-  if (!still) art.play().catch(() => {});
+  pauseTiles(true);
+  live?.stop();
+  live = ASCII.mount(art, p.id, { interactive: true, quality: 1, fps: 30 });
   back.focus();
   pushed = push;
   if (push) history.pushState({ id }, "", `#${id}`);
@@ -50,11 +58,11 @@ const open = (id, push = true) => {
 
 const close = (pop = false) => {
   if (viewer.hidden) return;
-  art.pause();
-  art.removeAttribute("src");
-  art.load();
+  live?.stop();
+  live = null;
   viewer.hidden = true;
   document.body.style.overflow = "";
+  pauseTiles(false);
   if (opener) opener.focus();
   if (pop || !location.hash) return;
   if (pushed) history.back();
