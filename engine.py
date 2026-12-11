@@ -8,8 +8,8 @@ os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
 import numpy as np
 import pygame
 
-W, H = 960, 760
-FONT_SIZE = 10
+W, H = int(os.environ.get("ASCII_W", 960)), int(os.environ.get("ASCII_H", 760))
+FONT_SIZE = int(os.environ.get("ASCII_FONT", 10))
 FPS = 30
 CAM = 5.0
 GLITCH = "01<>{}[]#$%&*+=?!ABXZ"
