@@ -303,7 +303,7 @@ void main(){
     const R = new Renderer(canvas, { ...piece.render, ...opts.render });
     const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const fps = opts.fps || 30;
-    const state = { intro: opts.intro !== false, drag: { x: 0, y: 0, vx: 0, vy: 0, down: false } };
+    const state = { intro: opts.intro !== false, drag: { x: 0, y: 0, vx: 0, vy: 0, down: false }, pointer: { x: 0, y: 0, on: false } };
     let start = performance.now(), last = -1e9, raf = 0, visible = true, alive = true;
     const io = new IntersectionObserver(([e]) => { visible = e.isIntersecting; });
     io.observe(canvas);
@@ -326,6 +326,15 @@ void main(){
         state.drag.down = false;
         if (moved < 6 && piece.click) piece.click(now());
       };
+      const hover = (e) => {
+        const b = canvas.getBoundingClientRect();
+        if (!b.width) return;
+        state.pointer.x = (e.clientX - b.left - b.width / 2) / (b.width / 2);
+        state.pointer.y = (e.clientY - b.top - b.height / 2) / (b.height / 2);
+        state.pointer.on = true;
+      };
+      window.addEventListener("pointermove", hover);
+      offs.push(() => window.removeEventListener("pointermove", hover));
       canvas.addEventListener("pointerdown", down);
       canvas.addEventListener("pointermove", move);
       canvas.addEventListener("pointerup", up);
