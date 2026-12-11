@@ -4,6 +4,7 @@ const pieces = [
   { id: "frost", name: "Frost", year: "2026", credit: EDDIE },
   { id: "rose", name: "Rose", year: "2026", cursor: "tap", credit: EDDIE },
   { id: "blackhole", name: "Black Hole", year: "2026", cursor: "drag" },
+  { id: "butterfly", name: "Butterfly", year: "2026", credit: EDDIE },
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -11,76 +12,107 @@ const home = $("home"), list = $("gallery"), maker = $("maker"), viewer = $("vie
 const art = $("viewer-art"), title = $("viewer-name"), back = $("back"), credit = $("credit");
 const sourceFile = $("source-file"), sourceCode = $("source-code"), sourceCopy = $("source-copy"), sourceLink = $("source-link");
 const navGallery = $("nav-gallery"), navMaker = $("nav-maker");
-const heroCanvas = $("hero-art"), preview = $("preview"), previewArt = $("preview-art"), header = $("top"), skip = $("skip");
-const touch = matchMedia("(hover: none)").matches;
+const heroCanvas = $("hero-art"), header = $("top"), skip = $("skip"), stage = $("ring-stage");
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-let opener = null, pushed = false, live = null, hero = null, prev = null, prevId = null;
-const thumbs = new Map();
+let opener = null, pushed = false, live = null, hero = null;
+const cards = [];
 
-pieces.forEach((p, i) => {
-  const li = document.createElement("li");
-  li.className = "reveal";
-  li.style.setProperty("--i", i);
+pieces.forEach((p) => {
   const b = document.createElement("button");
-  b.className = "work";
+  b.className = "card";
   b.type = "button";
   b.dataset.id = p.id;
-  const no = document.createElement("span");
-  no.className = "work-no";
-  no.textContent = String(i + 1).padStart(2, "0");
+  b.setAttribute("aria-label", p.name);
+  const c = document.createElement("canvas");
+  c.setAttribute("aria-hidden", "true");
   const name = document.createElement("span");
-  name.className = "work-name";
+  name.className = "card-name";
   name.textContent = p.name;
-  const year = document.createElement("span");
-  year.className = "work-year";
-  year.textContent = p.year;
-  b.append(no, name, year);
-  if (touch) {
-    const th = document.createElement("span");
-    th.className = "work-thumb";
-    const c = document.createElement("canvas");
-    c.setAttribute("aria-hidden", "true");
-    th.append(c);
-    b.append(th);
-    thumbs.set(p.id, { canvas: c, handle: null });
-  }
-  li.append(b);
-  list.append(li);
+  b.append(c, name);
+  list.append(b);
+  cards.push({ el: b, canvas: c, handle: null, id: p.id });
 });
 
 const startHero = () => { if (!hero) hero = ASCII.mount(heroCanvas, "wordmark", { interactive: true, fps: 30, render: { fontSize: 9 } }); };
 const stopHero = () => { hero?.stop(); hero = null; };
 
-const startThumbs = () => { for (const [id, t] of thumbs) if (!t.handle) t.handle = ASCII.mount(t.canvas, id, { quality: 0.4, fps: 20 }); };
-const stopThumbs = () => { for (const t of thumbs.values()) { t.handle?.stop(); t.handle = null; } };
+const N = pieces.length, STEP = 360 / N;
+let angle = 0, vel = 0, target = null, dragging = false, hovering = false, moved = 0, lastX = 0, spin = 0, radius = 0;
+
+const layout = () => {
+  const w = list.offsetWidth;
+  radius = w * (innerWidth < 700 ? 0.55 : 0.95);
+};
+
+const ringLoop = () => {
+  if (!dragging) {
+    if (target !== null) {
+      const d = target - angle;
+      angle += d * 0.12;
+      if (Math.abs(d) < 0.05) { angle = target; target = null; }
+    } else {
+      vel *= 0.94;
+      angle += vel + (hovering || still ? 0 : 0.12);
+    }
+  }
+  cards.forEach((c, i) => {
+    const a = ((i * STEP + angle) * Math.PI) / 180, f = Math.cos(a);
+    const x = Math.sin(a) * radius, z = (f - 1) * radius;
+    c.el.style.transform = `translate3d(${x}px, ${-z * 0.12}px, ${z}px)`;
+    c.el.style.opacity = String(0.25 + 0.75 * Math.max(0, (f + 1) / 2) ** 1.5);
+    c.el.style.zIndex = String(Math.round((f + 1) * 100));
+    c.el.tabIndex = f > 0.7 ? 0 : -1;
+    c.handle?.pause(f < -0.6);
+  });
+  spin = requestAnimationFrame(ringLoop);
+};
+
+const startRing = () => {
+  layout();
+  cards.forEach((c) => { if (!c.handle) c.handle = ASCII.mount(c.canvas, c.id, { quality: 0.4, fps: 20 }); });
+  if (!spin) spin = requestAnimationFrame(ringLoop);
+};
+const stopRing = () => {
+  cancelAnimationFrame(spin); spin = 0;
+  cards.forEach((c) => { c.handle?.stop(); c.handle = null; });
+};
 
 const pauseHome = (on) => {
-  if (on) { stopHero(); stopThumbs(); hidePreview(); }
-  else { startHero(); startThumbs(); }
+  if (on) { stopHero(); stopRing(); }
+  else { startHero(); startRing(); }
 };
 
-let mx = innerWidth / 2, my = innerHeight / 2, px = mx, py = my, follow = 0;
-const moveLoop = () => {
-  px += (mx - px) * 0.14; py += (my - py) * 0.14;
-  const w = preview.offsetWidth, h = preview.offsetHeight;
-  preview.style.transform = `translate3d(${px - w / 2}px, ${py - h / 2}px, 0)`;
-  follow = preview.classList.contains("on") ? requestAnimationFrame(moveLoop) : 0;
-};
-const showPreview = (id) => {
-  if (touch) return;
-  if (prevId !== id) { prev?.stop(); prev = ASCII.mount(previewArt, id, { quality: 0.45, fps: 24 }); prevId = id; }
-  if (!preview.classList.contains("on")) { px = mx; py = my; }
-  preview.classList.add("on");
-  if (!follow) follow = requestAnimationFrame(moveLoop);
-};
-function hidePreview() {
-  preview.classList.remove("on");
-  prev?.stop(); prev = null; prevId = null;
-}
-
-addEventListener("pointermove", (e) => { mx = e.clientX; my = e.clientY; });
-list.addEventListener("pointerover", (e) => { const b = e.target.closest(".work"); if (b) showPreview(b.dataset.id); });
-list.addEventListener("pointerleave", hidePreview);
+const current = () => Math.round(-angle / STEP);
+const snapTo = (k) => { target = -k * STEP; };
+$("ring-prev").addEventListener("click", () => snapTo(current() - 1));
+$("ring-next").addEventListener("click", () => snapTo(current() + 1));
+stage.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowLeft") { e.preventDefault(); snapTo(current() - 1); }
+  if (e.key === "ArrowRight") { e.preventDefault(); snapTo(current() + 1); }
+});
+stage.addEventListener("pointerenter", () => { hovering = true; });
+stage.addEventListener("pointerleave", () => { hovering = false; });
+stage.addEventListener("pointerdown", (e) => { dragging = true; moved = 0; lastX = e.clientX; target = null; vel = 0; stage.setPointerCapture(e.pointerId); });
+stage.addEventListener("pointermove", (e) => {
+  if (!dragging) return;
+  const dx = e.clientX - lastX; lastX = e.clientX; moved += Math.abs(dx);
+  const d = dx * 0.22; angle += d; vel = d;
+});
+stage.addEventListener("pointerup", (e) => {
+  if (!dragging) return;
+  dragging = false;
+  if (moved < 6) {
+    const el = document.elementsFromPoint(e.clientX, e.clientY).find((x) => x.classList && x.classList.contains("card"));
+    if (el) open(el.dataset.id);
+  }
+});
+stage.addEventListener("pointercancel", () => { dragging = false; });
+list.addEventListener("keydown", (e) => {
+  const c = e.target.closest(".card");
+  if (c && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); open(c.dataset.id); }
+});
+list.addEventListener("focusin", (e) => { const c = e.target.closest(".card"); if (c && !dragging) snapTo(pieces.findIndex((p) => p.id === c.dataset.id)); });
+addEventListener("resize", layout);
 
 const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { threshold: 0.15 });
 document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
@@ -139,7 +171,6 @@ const close = (pop = false) => {
   else history.replaceState(null, "", location.pathname + location.search);
 };
 
-list.addEventListener("click", (e) => { const b = e.target.closest(".work"); if (b) open(b.dataset.id); });
 back.addEventListener("click", () => close());
 addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
 
