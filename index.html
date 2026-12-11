@@ -6,19 +6,43 @@
 <title>ascii</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;700;800&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="top">
   <a class="mark" href="#">ascii</a>
   <nav class="nav" aria-label="Main">
-    <a class="nav-on" href="#" id="nav-gallery">Gallery</a>
+    <a class="nav-on" href="#" id="nav-gallery">Works</a>
     <a href="#maker" id="nav-maker">Maker</a>
+    <a href="https://github.com/mistydrink/ascii-galllery" target="_blank" rel="noopener">GitHub</a>
   </nav>
 </header>
 
-<main class="bento" id="gallery"></main>
+<main id="home">
+  <section class="hero" aria-label="ascii">
+    <canvas id="hero-art" aria-hidden="true"></canvas>
+    <span class="hero-line" aria-hidden="true"></span>
+  </section>
+
+  <section class="works" aria-labelledby="works-title">
+    <h1 class="works-title reveal" id="works-title">Works</h1>
+    <ol class="work-list" id="gallery"></ol>
+  </section>
+
+  <footer class="foot">
+    <p class="foot-mark reveal" aria-hidden="true">ascii</p>
+    <div class="foot-row">
+      <span>&copy; 2026 misty</span>
+      <span class="foot-links">
+        <a href="https://github.com/mistydrink/ascii-galllery" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/mistydrink/ascii-galllery/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>
+      </span>
+    </div>
+  </footer>
+</main>
+
+<div class="preview" id="preview" aria-hidden="true"><canvas id="preview-art"></canvas></div>
 
 <section class="maker" id="maker" aria-label="Maker" hidden>
   <div class="mk-stage" id="mk-stage">
@@ -86,6 +110,7 @@
 <script src="art/frost.js"></script>
 <script src="art/rose.js"></script>
 <script src="art/blackhole.js"></script>
+<script src="art/wordmark.js"></script>
 <script src="maker.js"></script>
 <script src="app.js"></script>
 </body>
