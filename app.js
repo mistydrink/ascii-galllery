@@ -1,6 +1,7 @@
 const pieces = [
   { id: "frost", name: "Frost" },
   { id: "rose", name: "Rose" },
+  { id: "blackhole", name: "Black Hole" },
 ];
 
 const gallery = document.getElementById("gallery");
