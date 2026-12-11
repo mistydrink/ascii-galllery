@@ -10,7 +10,8 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="top">
+<a class="skip" id="skip" href="#works-title">Skip to works</a>
+<header class="top" id="top">
   <a class="mark" href="#">ascii</a>
   <nav class="nav" aria-label="Main">
     <a class="nav-on" href="#" id="nav-gallery">Works</a>
@@ -90,7 +91,7 @@
       <h2 class="viewer-name" id="viewer-name"></h2>
     </div>
     <div class="frame">
-      <canvas class="viewer-art" id="viewer-art"></canvas>
+      <canvas class="viewer-art" id="viewer-art" role="img"></canvas>
     </div>
     <p class="credit" id="credit" hidden></p>
     <section class="source" aria-labelledby="source-file">
