@@ -163,12 +163,12 @@ main[hidden] { display: none; }
   inset: 0;
   background: var(--accent);
   transform: scaleY(0);
-  transform-origin: bottom;
+  transform-origin: top;
   transition: transform .5s var(--ease);
   z-index: -1;
 }
 
-.work:hover::before, .work:focus-visible::before { transform: scaleY(1); transform-origin: top; }
+.work:hover::before, .work:focus-visible::before { transform: scaleY(1); transform-origin: bottom; }
 
 .work:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 
