@@ -1,6 +1,8 @@
+const REPO = "https://github.com/mistydrink/ascii-galllery";
+const EDDIE = { name: "Edward Jones", url: "https://github.com/edwardjones7/ascii-art" };
 const pieces = [
-  { id: "frost", name: "Frost" },
-  { id: "rose", name: "Rose", cursor: "tap" },
+  { id: "frost", name: "Frost", credit: EDDIE },
+  { id: "rose", name: "Rose", cursor: "tap", credit: EDDIE },
   { id: "blackhole", name: "Black Hole", cursor: "drag" },
 ];
 
@@ -9,6 +11,14 @@ const viewer = document.getElementById("viewer");
 const art = document.getElementById("viewer-art");
 const title = document.getElementById("viewer-name");
 const back = document.getElementById("back");
+const credit = document.getElementById("credit");
+const sourceFile = document.getElementById("source-file");
+const sourceCode = document.getElementById("source-code");
+const sourceCopy = document.getElementById("source-copy");
+const sourceLink = document.getElementById("source-link");
+const maker = document.getElementById("maker");
+const navGallery = document.getElementById("nav-gallery");
+const navMaker = document.getElementById("nav-maker");
 const tiles = new Map();
 let opener = null;
 let pushed = false;
@@ -46,6 +56,18 @@ const open = (id, push = true) => {
   opener = gallery.querySelector(`[data-id="${id}"]`);
   title.textContent = p.name;
   art.className = `viewer-art${p.cursor ? ` ${p.cursor}` : ""}`;
+  credit.replaceChildren();
+  credit.hidden = !p.credit;
+  if (p.credit) {
+    const a = document.createElement("a");
+    a.href = p.credit.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = p.credit.name;
+    credit.append("Based on work by ", a);
+  }
+  const path = `art/${p.id}.js`;
+  sourceFile.textContent = path;
+  sourceLink.href = `${REPO}/blob/main/${path}`;
+  sourceCode.textContent = `ASCII.register("${p.id}", ${ASCII.pieces[p.id].toString()});\n`;
+  viewer.scrollTop = 0;
   viewer.hidden = false;
   document.body.style.overflow = "hidden";
   pauseTiles(true);
@@ -76,14 +98,37 @@ gallery.addEventListener("click", (e) => {
 
 back.addEventListener("click", () => close());
 
+sourceCopy.addEventListener("click", () => {
+  navigator.clipboard.writeText(sourceCode.textContent).then(() => {
+    sourceCopy.textContent = "Copied";
+    setTimeout(() => { sourceCopy.textContent = "Copy"; }, 1200);
+  }).catch(() => {});
+});
+
 addEventListener("keydown", (e) => {
   if (e.key === "Escape") close();
 });
 
-addEventListener("popstate", () => {
-  const id = location.hash.slice(1);
-  if (id) open(id, false);
-  else close(true);
-});
+const showMaker = (on) => {
+  maker.hidden = !on;
+  gallery.hidden = on;
+  navMaker.classList.toggle("nav-on", on);
+  navGallery.classList.toggle("nav-on", !on);
+  if (on) navMaker.setAttribute("aria-current", "page"); else navMaker.removeAttribute("aria-current");
+  if (!on) navGallery.setAttribute("aria-current", "page"); else navGallery.removeAttribute("aria-current");
+  if (on) { pauseTiles(true); Maker.start(); }
+  else { Maker.stop(); if (viewer.hidden) pauseTiles(false); }
+};
 
-if (location.hash) open(location.hash.slice(1), false);
+const route = (pop) => {
+  const id = location.hash.slice(1);
+  if (id === "maker") { close(true); showMaker(true); return; }
+  showMaker(false);
+  if (id && pieces.some((p) => p.id === id)) open(id, false);
+  else close(true);
+};
+
+addEventListener("popstate", () => route(true));
+addEventListener("hashchange", () => route(true));
+
+route();
