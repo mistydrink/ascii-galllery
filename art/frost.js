@@ -4,7 +4,7 @@ ASCII.register("frost", (opts = {}) => {
   const IRIS = [0.1, 0.45, 1.0], IRIS_HOT = [0.55, 0.9, 1.0], FROST = [0.88, 0.97, 1.0], SCLERA = [0.86, 0.9, 0.96];
   const LID = [0.92, 0.95, 1.0], GLOW = [0.25, 0.65, 1.0], AURA = [0.3, 0.7, 1.0], AURA_TIP = [0.85, 0.95, 1.0], RING = [0.75, 0.92, 1.0];
   const ARMS = 6, TOP_SPIN = 0.55;
-  const OPEN = 1.6, WAKE = 2.9, BLINK1 = 4.6, SPIN_UP = 5.1, BLINK2 = 6.9, CLOSE = 8.3, DISSOLVE = 8.75;
+  const OPEN = 1.6, WAKE = 2.9, BLINK1 = 4.6, SPIN_UP = 5.1, BLINK2 = 6.9, CLOSE = 8.3, DISSOLVE = 8.75, HOLD = 7.9;
   const IRIS_R = 0.46, PUPIL_R = 0.1, RING_R = 0.3, SOFT = 0.02, HALF = 1.0, SCALE = 1.15, CAM = 5;
   const BRANCHES = [[0.42, 0.34], [0.62, 0.28], [0.8, 0.18]];
   const norm = (v) => { const m = Math.hypot(...v); return v.map((x) => x / m); };
@@ -116,26 +116,34 @@ ASCII.register("frost", (opts = {}) => {
     return s * (1 - ss(CLOSE - 0.1, CLOSE + 0.4, t));
   };
 
+  const gaze = { x: 0, y: 0 };
   const blowAt = (x, idx, t) => Math.max(0, t - DISSOLVE - 0.25 * (x + 1.1) - 0.2 * PICK[idx]);
 
   return {
     render: { fontSize: opts.fontSize || 10, ramp: " .:-~+*oxO#@", message: "stay frozen ", typed: "freeze()", glitchUntil: 0 },
     scale: SCALE,
     still: 6.2,
-    loop: 10.8,
-    frame(R, t) {
-      if (t < 1.1 || t > 9.9) return;
-      const out = ss(1.1, 1.7, t), b = opened(t), wake = ss(WAKE, WAKE + 1.0, t), burst = ss(BLINK2 - 0.08, BLINK2 + 0.06, t);
-      const spin = -spinAt(t) * 2 * Math.PI;
+    frame(R, tr, st) {
+      if (tr < 1.1) return;
+      const t = Math.min(tr, HOLD), after = tr - HOLD;
+      let b = opened(t);
+      if (after > 0) { const k = (after + 4.5) % 6.5; b *= 1 - ss(0, 0.12, k) * (1 - ss(0.12, 0.32, k)); }
+      const out = ss(1.1, 1.7, t), wake = ss(WAKE, WAKE + 1.0, t), burst = ss(BLINK2 - 0.08, BLINK2 + 0.06, t);
+      const spin = -(spinAt(t) + Math.max(0, after) * speed(HOLD)) * 2 * Math.PI;
       const grown = []; for (let k = 0; k < ARMS; k++) grown.push(ss(WAKE + 0.25 * k, WAKE + 0.25 * k + 0.9, t));
       const kick = Math.exp(-Math.max(0, t - BURST) / 0.3) * ss(BURST - 0.05, BURST + 0.05, t);
-      const lookX = 0.1 * Math.sin(t * 0.6) - 0.16 * ss(5.4, 5.7, t) * (1 - ss(6.2, 6.6, t)), lookY = 0.04 * Math.sin(t * 0.8);
+      let lookX = 0.1 * Math.sin(tr * 0.6) - 0.16 * ss(5.4, 5.7, t) * (1 - ss(6.2, 6.6, t)), lookY = 0.04 * Math.sin(tr * 0.8);
+      const p = st && st.pointer;
+      const tx = p && p.on ? Math.max(-1, Math.min(1, p.x)) * 0.42 : lookX, ty = p && p.on ? Math.max(-1, Math.min(1, p.y)) * 0.24 : lookY;
+      const hk = ss(0, 1.2, after);
+      gaze.x += (tx - gaze.x) * 0.18; gaze.y += (ty - gaze.y) * 0.18;
+      lookX = lookX * (1 - hk) + gaze.x * hk; lookY = lookY * (1 - hk) + gaze.y * hk;
       const c1 = Math.cos(lookX), s1 = Math.sin(lookX), c2 = Math.cos(lookY), s2 = Math.sin(lookY);
       const Ry = [[c1, 0, s1], [0, 1, 0], [-s1, 0, c1]], Rx = [[1, 0, 0], [0, c2, -s2], [0, s2, c2]];
       const turn = [0, 1, 2].map((i) => [0, 1, 2].map((j) => Rx[i][0] * Ry[0][j] + Rx[i][1] * Ry[1][j] + Rx[i][2] * Ry[2][j]));
       const w = prepCrystal(spin, grown, burst), hexk = Math.min(1, grown.reduce((a, b2) => a + b2, 0) / 2);
       const blurStep = speed(t) * 2 * Math.PI / 30;
-      const pulse = 1 + 0.1 * Math.sin(t * 2.0) * wake;
+      const pulse = 1 + 0.1 * Math.sin(tr * 2.0) * wake;
       let n = 0;
       for (let i = 0; i < NB; i++) {
         const x = BX[i], y = BY[i], z = BZ[i];
@@ -241,10 +249,10 @@ ASCII.register("frost", (opts = {}) => {
           const dx = A.X[i], dy = A.DY[i], ang = A.ANG[i], up = A.UP[i];
           const rr = Math.hypot(dx / 1.05, dy / ry), hyp = Math.hypot(dx, dy);
           const d = Math.max(0, rr - 1) * hyp / Math.max(rr, 1e-6);
-          const shards = Math.pow(0.5 + 0.5 * Math.cos(ang * 6 + 0.4 * Math.sin(t * 0.5)), 6);
-          const mist = 0.6 + 0.4 * Math.sin(ang * 13 - t * 0.8 + 2 * Math.sin(d * 7 + t * 0.4));
+          const shards = Math.pow(0.5 + 0.5 * Math.cos(ang * 6 + 0.4 * Math.sin(tr * 0.5)), 6);
+          const mist = 0.6 + 0.4 * Math.sin(ang * 13 - tr * 0.8 + 2 * Math.sin(d * 7 + tr * 0.4));
           const reach = 0.08 + (0.14 + 0.55 * k) * (0.35 + 0.65 * shards) * mist;
-          const drift = 0.7 + 0.3 * Math.sin(d * 16 - t * 2.2 + 2 * Math.sin(ang * 5));
+          const drift = 0.7 + 0.3 * Math.sin(d * 16 - tr * 2.2 + 2 * Math.sin(ang * 5));
           let lum = k * 1.1 * Math.exp(-d / reach) * drift * (rr > 1 ? 1 : 0) * (0.55 + 0.45 * shards);
           const m = Math.max(0, Math.min(1, d / Math.max(1.4 * reach, 1e-3)));
           let cr = AURA[0] * (1 - m) + AURA_TIP[0] * m, cg = AURA[1] * (1 - m) + AURA_TIP[1] * m, cb = AURA[2] * (1 - m) + AURA_TIP[2] * m;
