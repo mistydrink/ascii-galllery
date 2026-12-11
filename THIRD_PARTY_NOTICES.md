@@ -1,6 +1,6 @@
 # Third-party notices
 
-engine.py and the pieces in pieces/ are adapted from https://github.com/edwardjones7/ascii-art, used under the MIT License:
+ascii.js and the pieces in art/ are adapted from https://github.com/edwardjones7/ascii-art, used under the MIT License:
 
 ```
 MIT License
