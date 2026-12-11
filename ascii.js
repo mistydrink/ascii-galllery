@@ -41,7 +41,7 @@
       this.canvas.width = Math.round(w * dpr);
       this.canvas.height = Math.round(h * dpr);
       const base = this.opts.fontSize || 9;
-      const fs = Math.max(5, Math.round(base * Math.min(1, Math.max(0.45, Math.min(w / 1280, h / 720) * 1.15))));
+      const fs = this.opts.fixedFont ? base : Math.max(5, Math.round(base * Math.min(1, Math.max(0.45, Math.min(w / 1280, h / 720) * 1.15))));
       this.fs = fs;
       this.font = `700 ${fs * dpr}px Consolas, Menlo, "DejaVu Sans Mono", "Liberation Mono", monospace`;
       this.measure.font = this.font;
@@ -60,6 +60,7 @@
       const r = rng(1);
       this.settle = new Float32Array(n).map(() => 0.1 + r() * 0.45);
       this.cells = new Uint8Array(n * 4);
+      this.force = new Int16Array(n).fill(-1);
       this.buildAtlas();
       this.sizeGL();
       return true;
@@ -89,8 +90,29 @@
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.atlas);
     }
 
+    setRamp(ramp) {
+      this.opts.ramp = ramp;
+      if (this.atlas) this.buildAtlas();
+    }
+
+    refit() { this.w = 0; }
+
+    text() {
+      if (!this.cells) return "";
+      let out = "";
+      for (let y = 0; y < this.rows; y++) {
+        let line = "";
+        for (let x = 0; x < this.cols; x++) {
+          const ci = this.cells[(y * this.cols + x) * 4 + 3] - 1;
+          line += ci >= 0 ? this.chars[ci] : " ";
+        }
+        out += line.replace(/\s+$/, "") + "\n";
+      }
+      return out;
+    }
+
     initGL() {
-      const gl = this.canvas.getContext("webgl2", { antialias: false, premultipliedAlpha: false, alpha: false });
+      const gl = this.canvas.getContext("webgl2", { antialias: false, premultipliedAlpha: false, alpha: false, preserveDrawingBuffer: !!this.opts.keep });
       this.gl = gl;
       const vs = `#version 300 es
 in vec2 p; void main(){ gl_Position = vec4(p, 0., 1.); }`;
@@ -233,6 +255,7 @@ void main(){
           ci = l > 0.8 ? msg[i % ml] : ramp[Math.min(rl - 1, Math.floor(Math.min(1, l) * rl))];
           if (l > 0.8 && ci === -1) ci = ramp[rl - 1];
         } else { r = r * 1.25 + 0.06; gg = gg * 1.25 + 0.06; b = b * 1.25 + 0.06; }
+        if (this.force[i] >= 0) ci = this.force[i];
         if (F[i] && letters.length) ci = letters[P[i] % letters.length];
         if (!F[i] && t < gu && born[i] > t - settle[i]) {
           ci = this.glitch[(Math.random() * this.glitch.length) | 0];
