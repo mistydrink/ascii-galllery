@@ -327,7 +327,7 @@ void main(){
     const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const fps = opts.fps || 30;
     const state = { intro: opts.intro !== false, drag: { x: 0, y: 0, vx: 0, vy: 0, down: false }, pointer: { x: 0, y: 0, on: false } };
-    let start = performance.now(), last = -1e9, raf = 0, visible = true, alive = true;
+    let start = performance.now(), last = -1e9, raf = 0, visible = true, alive = true, paused = false;
     const io = new IntersectionObserver(([e]) => { visible = e.isIntersecting; });
     io.observe(canvas);
     const now = () => (performance.now() - start) / 1000;
@@ -373,7 +373,7 @@ void main(){
       if (!alive) return;
       raf = requestAnimationFrame(tick);
       const ms = performance.now();
-      if (!visible || ms - last < 1000 / fps - 2) return;
+      if (paused || !visible || ms - last < 1000 / fps - 2) return;
       last = ms;
       if (!R.resize()) return;
       let t = now();
@@ -388,6 +388,7 @@ void main(){
     raf = requestAnimationFrame(tick);
     return {
       stop() { alive = false; cancelAnimationFrame(raf); io.disconnect(); offs.forEach((f) => f()); },
+      pause(v) { paused = !!v; },
     };
   };
 
