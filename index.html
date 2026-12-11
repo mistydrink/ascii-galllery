@@ -13,25 +13,80 @@
 <header class="top">
   <a class="mark" href="#">ascii</a>
   <nav class="nav" aria-label="Main">
-    <a class="nav-on" href="#">Gallery</a>
+    <a class="nav-on" href="#" id="nav-gallery">Gallery</a>
+    <a href="#maker" id="nav-maker">Maker</a>
   </nav>
 </header>
 
 <main class="bento" id="gallery"></main>
 
+<section class="maker" id="maker" aria-label="Maker" hidden>
+  <div class="mk-stage" id="mk-stage">
+    <canvas id="mk-canvas"></canvas>
+    <label class="mk-drop" id="mk-drop" for="mk-file">
+      <svg aria-hidden="true" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>
+      Drop a video or image
+    </label>
+  </div>
+  <form class="mk-panel" onsubmit="return false">
+    <div class="mk-transport">
+      <button class="mk-icon" id="mk-play" type="button" aria-label="Play"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4l13 8-13 8z"/></svg></button>
+      <input class="mk-scrub" id="mk-scrub" type="range" min="0" max="1000" value="0" aria-label="Seek">
+      <span class="mk-time" id="mk-time">0:00 / 0:00</span>
+    </div>
+    <label class="mk-field" for="mk-density">Size<input id="mk-density" type="range" min="4" max="16" step="1" value="8"></label>
+    <label class="mk-field" for="mk-contrast">Contrast<input id="mk-contrast" type="range" min="0.5" max="2.5" step="0.05" value="1.3"></label>
+    <label class="mk-field" for="mk-set">Characters
+      <select id="mk-set"><option value="dense">Dense</option><option value="classic" selected>Classic</option><option value="blocks">Blocks</option><option value="binary">Binary</option></select>
+    </label>
+    <label class="mk-field" for="mk-color">Color
+      <select id="mk-color"><option value="source">Source</option><option value="mono">Mono</option><option value="ice">Ice</option><option value="ember">Ember</option><option value="green">Green</option></select>
+    </label>
+    <div class="mk-toggles">
+      <label class="mk-toggle" for="mk-edges"><input id="mk-edges" type="checkbox" checked>Edges</label>
+      <label class="mk-toggle" for="mk-glow"><input id="mk-glow" type="checkbox" checked>Glow</label>
+      <label class="mk-toggle" for="mk-smooth"><input id="mk-smooth" type="checkbox" checked>Smooth</label>
+    </div>
+    <div class="mk-actions">
+      <label class="mk-btn" for="mk-file">Open file<input id="mk-file" type="file" accept="video/*,image/*"></label>
+      <button class="mk-btn mk-primary" id="mk-rec" type="button">Record</button>
+      <button class="mk-btn" id="mk-copy" type="button">Copy text</button>
+      <a class="mk-btn" id="mk-save" hidden>Download</a>
+    </div>
+  </form>
+</section>
+
 <div class="viewer" id="viewer" role="dialog" aria-modal="true" aria-labelledby="viewer-name" hidden>
-  <button class="back" id="back" type="button">
-    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
-    Back
-  </button>
-  <h2 class="viewer-name" id="viewer-name"></h2>
-  <canvas class="viewer-art" id="viewer-art"></canvas>
+  <div class="viewer-page">
+    <div class="viewer-bar">
+      <button class="back" id="back" type="button">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        Back
+      </button>
+      <h2 class="viewer-name" id="viewer-name"></h2>
+    </div>
+    <div class="frame">
+      <canvas class="viewer-art" id="viewer-art"></canvas>
+    </div>
+    <p class="credit" id="credit" hidden></p>
+    <section class="source" aria-labelledby="source-file">
+      <div class="source-bar">
+        <span class="source-file" id="source-file"></span>
+        <div class="source-actions">
+          <button class="mk-btn" id="source-copy" type="button">Copy</button>
+          <a class="mk-btn" id="source-link" target="_blank" rel="noopener">GitHub</a>
+        </div>
+      </div>
+      <pre class="source-code"><code id="source-code"></code></pre>
+    </section>
+  </div>
 </div>
 
 <script src="ascii.js"></script>
 <script src="art/frost.js"></script>
 <script src="art/rose.js"></script>
 <script src="art/blackhole.js"></script>
+<script src="maker.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
