@@ -187,7 +187,7 @@ void main(){
       this.L.fill(0); this.Z.fill(-Infinity);
       this.CR.fill(0); this.CG.fill(0); this.CB.fill(0);
       this.AL.fill(0); this.AR.fill(0); this.AG.fill(0); this.AB.fill(0);
-      this.F.fill(0); this.O.fill(0);
+      this.F.fill(0); this.O.fill(0); this.force.fill(-1);
       this.px = Math.min(this.w, this.h) * 0.35 * scale;
     }
 
@@ -293,7 +293,7 @@ void main(){
       gl.uniform2f(pb.u.res, W, H);
       const bg = this.opts.bgRGB || [0, 0, 0];
       gl.uniform3f(pb.u.bg, bg[0], bg[1], bg[2]);
-      gl.uniform1f(pb.u.bloom, this.opts.bloom === false ? 0 : 1);
+      gl.uniform1f(pb.u.bloom, this.opts.bloom === false ? 0 : typeof this.opts.bloom === "number" ? this.opts.bloom : 1);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
 
