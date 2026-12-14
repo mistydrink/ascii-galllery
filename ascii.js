@@ -358,6 +358,11 @@ void main(){
       };
       window.addEventListener("pointermove", hover);
       offs.push(() => window.removeEventListener("pointermove", hover));
+      if (piece.wheel) {
+        const wheel = (e) => { if (piece.wheel(e.deltaY * (e.deltaMode === 1 ? 32 : 1))) e.preventDefault(); };
+        canvas.addEventListener("wheel", wheel, { passive: false });
+        offs.push(() => canvas.removeEventListener("wheel", wheel));
+      }
       canvas.addEventListener("pointerdown", down);
       canvas.addEventListener("pointermove", move);
       canvas.addEventListener("pointerup", up);
