@@ -6,6 +6,7 @@ const pieces = [
   { id: "blackhole", name: "Black Hole", year: "2026", cursor: "drag" },
   { id: "butterfly", name: "Butterfly", year: "2026", credit: EDDIE },
   { id: "trench", name: "No Man's Land", year: "2026" },
+  { id: "cosmos", name: "Pale Blue Dot", year: "2026", cursor: "drag" },
 ];
 
 const $ = (id) => document.getElementById(id);
