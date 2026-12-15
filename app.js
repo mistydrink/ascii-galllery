@@ -8,6 +8,7 @@ const pieces = [
   { id: "trench", name: "No Man's Land", year: "2026" },
   { id: "cosmos", name: "Pale Blue Dot", year: "2026", cursor: "drag" },
   { id: "rain", name: "Ame", year: "2026" },
+  { id: "duel", name: "Trial by Combat", year: "2026", cursor: "tap" },
 ];
 
 const $ = (id) => document.getElementById(id);
