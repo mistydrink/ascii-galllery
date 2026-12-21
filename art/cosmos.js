@@ -1,5 +1,5 @@
 ASCII.register("cosmos", (opts = {}) => {
-  const { ss, rng } = ASCII;
+  const { ss, rng, kit: { noise, paint, ramp } } = ASCII;
   const live = !!opts.interactive;
   const q = opts.quality || 1;
   const RATIO = 14, LAST = 7, HOLD = 1.8, GLIDE = 2.4;
@@ -14,7 +14,7 @@ ASCII.register("cosmos", (opts = {}) => {
   const add = (s, x, y, z, col, l) => { s.x.push(x); s.y.push(y); s.z.push(z); s.c.push(col[0], col[1], col[2]); s.l.push(l); };
   const pack = (s) => ({ n: s.x.length, x: Float32Array.from(s.x), y: Float32Array.from(s.y), z: Float32Array.from(s.z), c: Float32Array.from(s.c), l: Float32Array.from(s.l) });
   const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-  const N = (k) => Math.max(1, Math.round(k * q));
+  const N = (k) => Math.max(1, Math.round(k * q * (live ? 1.9 : 1)));
 
   const scenes = [];
 
@@ -90,9 +90,9 @@ ASCII.register("cosmos", (opts = {}) => {
 
   {
     const r = rng(404), solid = set(), glow = set();
-    spiral(solid, 0, 0, 0.17, 0.4, 0, 4, N(2600), [1, 0.88, 0.6], [0.65, 0.78, 1], r);
-    spiral(solid, 0.78, 0.3, 0.36, 1.1, 0.6, 2, N(5200), [1, 0.9, 0.7], [0.75, 0.82, 1], r);
-    spiral(solid, 0.95, -0.25, 0.11, 0.8, 1.2, 2, N(900), [0.9, 0.9, 1], [0.7, 0.8, 1], r);
+    spiral(solid, 0, 0, 0.17, 0.4, 0, 4, N(160), [1, 0.88, 0.6], [0.65, 0.78, 1], r);
+    spiral(solid, 0.78, 0.3, 0.36, 1.1, 0.6, 2, N(300), [1, 0.9, 0.7], [0.75, 0.82, 1], r);
+    spiral(solid, 0.95, -0.25, 0.11, 0.8, 1.2, 2, N(60), [0.9, 0.9, 1], [0.7, 0.8, 1], r);
     for (let k = 0; k < N(200); k++) add(solid, -0.11 + r.normal() * 0.012, -0.08 + r.normal() * 0.008, 0, [0.85, 0.9, 1], 0.5);
     for (let k = 0; k < N(90); k++) add(solid, -0.15 + r.normal() * 0.008, -0.13 + r.normal() * 0.006, 0, [0.85, 0.9, 1], 0.45);
     for (let d = 0; d < 45; d++) { const a = r() * 6.283, rr = 0.15 + r() * 1.05, x = 0.36 + Math.cos(a) * rr, y = 0.1 + Math.sin(a) * rr * 0.7; for (let k = 0; k < N(6); k++) add(solid, x + r.normal() * 0.008, y + r.normal() * 0.008, 0, [0.85, 0.85, 0.95], 0.25 + r() * 0.2); }
@@ -103,7 +103,7 @@ ASCII.register("cosmos", (opts = {}) => {
   const SUN_R = 1.2;
   {
     const r = rng(505), solid = set(), glow = set();
-    for (let k = 0; k < N(9000); k++) {
+    for (let k = 0; k < N(700); k++) {
       let x, y, z, col, l;
       const u = r();
       if (u < 0.2) {
@@ -122,7 +122,7 @@ ASCII.register("cosmos", (opts = {}) => {
       }
       add(solid, x, y, z, col, l);
     }
-    add(glow, 0, 0, 0, [1, 0.85, 0.6], 4.5);
+    add(glow, 0, 0, 0, [1, 0.85, 0.6], 1);
     const sunA = 2.3;
     scenes.push({
       solid: pack(solid), glow: pack(glow), E: [0, 0],
@@ -168,26 +168,16 @@ ASCII.register("cosmos", (opts = {}) => {
 
   const SPH = [];
   {
-    const n = Math.round(1400 * q);
+    const n = Math.round(live ? 5200 : 1400 * q);
     for (let k = 0; k < n; k++) { const phi = Math.acos(1 - 2 * (k + 0.5) / n), th = Math.PI * (1 + Math.sqrt(5)) * (k + 0.5); SPH.push([Math.sin(phi) * Math.cos(th), Math.cos(phi), Math.sin(phi) * Math.sin(th)]); }
   }
   const EG = [];
-  {
-    const n = Math.round(42000 * q);
-    for (let k = 0; k < n; k++) {
-      const phi = Math.acos(1 - 2 * (k + 0.5) / n), th = Math.PI * (1 + Math.sqrt(5)) * (k + 0.5);
-      const x = Math.sin(phi) * Math.cos(th), y = Math.cos(phi), z = Math.sin(phi) * Math.sin(th);
-      const lat = 90 - phi * 180 / Math.PI, lon = ((th * 180 / Math.PI) % 360) - 180;
-      EG.push([x, y, z, lat, lon, isLand(lat, lon)]);
-    }
-  }
-
-  const cap = 60000 + EG.length + PLANETS.length * SPH.length + 4000;
+  const cap = 150000 + EG.length + PLANETS.length * SPH.length + 4000;
   const X = new Float32Array(cap), Y = new Float32Array(cap), Z = new Float32Array(cap), L = new Float32Array(cap), C = new Float32Array(cap * 3);
   const GX = new Float32Array(cap), GY = new Float32Array(cap), GZ = new Float32Array(cap), GL = new Float32Array(cap), GC = new Float32Array(cap * 3);
   let n = 0, g = 0;
-  const pt = (x, y, z, cr, cg, cb, l) => { if (l <= 0.01) return; X[n] = x; Y[n] = y; Z[n] = z; L[n] = l; C[n * 3] = cr; C[n * 3 + 1] = cg; C[n * 3 + 2] = cb; n++; };
-  const gp = (x, y, z, cr, cg, cb, l) => { if (l <= 0.002) return; GX[g] = x; GY[g] = y; GZ[g] = z; GL[g] = l; GC[g * 3] = cr; GC[g * 3 + 1] = cg; GC[g * 3 + 2] = cb; g++; };
+  const pt = (x, y, z, cr, cg, cb, l) => { if (l <= 0.01 || n >= cap) return; l = Math.min(1, l ** 0.6); X[n] = x; Y[n] = y; Z[n] = z; L[n] = l; C[n * 3] = cr; C[n * 3 + 1] = cg; C[n * 3 + 2] = cb; n++; };
+  const gp = (x, y, z, cr, cg, cb, l) => { if (l <= 0.002 || g >= cap) return; GX[g] = x; GY[g] = y; GZ[g] = z; GL[g] = l; GC[g * 3] = cr; GC[g * 3 + 1] = cg; GC[g * 3 + 2] = cb; g++; };
 
   const view = (f, shift, a) => {
     const zs = Math.min(f, 1.2) * 0.5;
@@ -259,36 +249,78 @@ ASCII.register("cosmos", (opts = {}) => {
     }
   };
 
-  const drawEarth = (t, f, a) => {
-    const R0 = 0.82 * f, tilt = 23.4 * Math.PI / 180, spin = t * 0.35, ct = Math.cos(tilt), st = Math.sin(tilt), cs = Math.cos(spin), sn = Math.sin(spin);
-    const sun = [-0.75, 0.25, 0.62], sl = Math.hypot(...sun);
-    const sx = sun[0] / sl, sy = sun[1] / sl, sz = sun[2] / sl;
-    for (const e of EG) {
-      let x = e[0] * cs + e[2] * sn, z = -e[0] * sn + e[2] * cs, y = e[1];
-      const x1 = x * ct - y * st, y1 = x * st + y * ct;
-      if (z < -0.05) continue;
-      const day = x1 * sx + y1 * sy + z * sz, lit = Math.max(0, day), ice = Math.abs(e[3]) > 72;
-      const cl = 0.5 + 0.5 * Math.sin(e[4] * 0.09 + Math.sin(e[3] * 0.2 + t * 0.15) * 2 + t * 0.05) * Math.sin(e[3] * 0.13 + e[4] * 0.03);
-      const cloud = cl > 0.82 ? (cl - 0.82) / 0.18 : 0;
-      let col = ice ? [0.92, 0.95, 1] : e[5] ? (Math.abs(e[3]) < 20 ? [0.35, 0.65, 0.3] : [0.55, 0.6, 0.35]) : [0.12, 0.35, 0.85];
-      col = mix(col, [1, 1, 1], cloud * 0.85);
-      let l = (0.06 + 0.95 * lit) * (e[5] || ice || cloud > 0.2 ? 1 : 0.8);
-      if (day < 0.05 && e[5] && !ice && (Math.sin(e[3] * 3.1) * Math.sin(e[4] * 2.7) > 0.6)) { col = [1, 0.75, 0.4]; l = 0.35; }
-      const spec = !e[5] && !ice ? Math.pow(Math.max(0, z * 0.5 + x1 * sx * 0.5 + y1 * sy * 0.5), 18) * 0.5 : 0;
-      pt(x1 * R0, y1 * R0, z * R0 * 0.5, Math.min(1, col[0] + spec), Math.min(1, col[1] + spec), Math.min(1, col[2] + spec), Math.min(0.95, l * a));
+  const nz = noise(88);
+  const fb = (x, y) => nz(x, y) * 0.5 + nz(x * 2.1 + 7, y * 2.1) * 0.28 + nz(x * 4.3, y * 4.3 + 11) * 0.22;
+  const landAt = (lat, lon) => { const a = lat + (nz(lon * 0.55 + 60, lat * 0.55 + 60) - 0.5) * 2.4, b = lon + (nz(lon * 0.5 + 90, lat * 0.5 + 20) - 0.5) * 2.4, y = 89.5 - a, x = b + 179.5, j = Math.floor(y), i = Math.floor(x), v = y - j, u = x - i, L2 = (p, q2) => { const r2 = Math.min(179, Math.max(0, p)), c = ((q2 % 360) + 360) % 360, k = r2 * 360 + c; return (LAND[k >> 3] >> (7 - (k & 7))) & 1; }; return (L2(j, i) * (1 - u) + L2(j, i + 1) * u) * (1 - v) + (L2(j + 1, i) * (1 - u) + L2(j + 1, i + 1) * u) * v; };
+  const DEG = 180 / Math.PI;
+  let AC = null;
+  const disk = (R, cx, cy, k, tilt, rot, bar, arms, wind, core, blue, a, seed) => {
+    const hx = R.w / 2 / R.px, hy = R.h / 2 / R.px, ct = Math.cos(tilt), cr = Math.cos(rot), sr = Math.sin(rot), E = 0.72, i0 = Math.max(0, Math.floor((cx - k * E + hx) / (2 * hx) * R.cols)), i1 = Math.min(R.cols, Math.ceil((cx + k * E + hx) / (2 * hx) * R.cols)), j0 = Math.max(0, Math.floor((hy - cy - k * E) / (2 * hy) * R.rows)), j1 = Math.min(R.rows, Math.ceil((hy - cy + k * E) / (2 * hy) * R.rows));
+    for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
+      const X = ((i + 0.5) / R.cols * 2 * hx - hx - cx) / k, Y = (hy - (j + 0.5) / R.rows * 2 * hy - cy) / k / ct, x = X * cr + Y * sr, y = -X * sr + Y * cr, r = Math.hypot(x, y);
+      if (r > E) continue;
+      const th = Math.atan2(y, x), ph = th - wind * (r - 0.1), c0 = 0.5 + 0.5 * Math.cos(ph * arms), n1 = fb(x * 13 + seed, y * 13 + seed), n2 = nz(x * 38 + seed, y * 38 + seed), major = 0.72 + 0.28 * Math.cos(ph * arms / 2), env = Math.exp(-r * 3.6) * ss(0.7, 0.44, r), arm = c0 ** 2.4 * major * ss(0.05, 0.13, r);
+      const lane = ss(0.35, 0.75, 0.5 + 0.5 * Math.cos(ph * arms - 1.15 + (n1 - 0.5) * 2)) ** 3 * ss(0.05, 0.12, r) * 0.7, bu = Math.exp(-((x * bar) ** 2 + (y * (bar + 0.9)) ** 2) * 60) * 1.05 + Math.exp(-r * r * 260) * 0.8;
+      const d = (0.16 + 1.7 * arm * (0.35 + 1.1 * n1)) * env * (1 - lane), star = n2 > 0.8 ? (n2 - 0.8) * 4.5 * arm * env * 2 : 0, hii = nz(x * 24 + 50 + seed, y * 24 + 9) > 0.83 ? arm * env * 1.1 : 0, o = (j * R.cols + i) * 3, wm = Math.exp(-r * 7);
+      AC[o] += ((blue[0] * (1 - wm) + core[0] * wm) * d + core[0] * bu * (1 - lane * 0.5) + star + hii) * a; AC[o + 1] += ((blue[1] * (1 - wm) + core[1] * wm) * d + core[1] * bu * (1 - lane * 0.6) + star + hii * 0.32) * a; AC[o + 2] += ((blue[2] * (1 - wm) + core[2] * wm) * d + core[2] * bu * (1 - lane * 0.7) + star + hii * 0.5) * a;
     }
-    for (let k = 0; k < 600; k++) { const ang = k / 600 * 6.283, rr = R0 * (1.03 + 0.03 * ((k * 17) % 5) / 5); const d = Math.max(0, Math.cos(ang) * sx + Math.sin(ang) * sy); gp(Math.cos(ang) * rr, Math.sin(ang) * rr, 0, 0.45, 0.7, 1, (0.04 + 0.1 * d) * a); }
-    const ma = t * 0.12, mr = 1.35 * f, mx = Math.cos(ma) * mr, mz = Math.sin(ma) * mr * 0.35, my = Math.sin(ma) * mr * 0.12;
-    for (const s of SPH) {
-      if (s[2] < -0.1) continue;
-      const d = Math.max(0, s[0] * sx + s[1] * sy + s[2] * sz), crater = Math.sin(s[0] * 23) * Math.sin(s[1] * 19) > 0.55 ? 0.7 : 1;
-      pt(mx + s[0] * 0.13 * f, my + s[1] * 0.13 * f, (mz + s[2] * 0.13 * f) * 0.5, 0.82, 0.82, 0.85, Math.min(0.9, (0.08 + 0.9 * d) * crater * a));
+  };
+  const WEB = [[0.5, 0.36, 1], [1, 0.66, 0.34], [0.62, 0.72, 1]];
+  const backdrop = (R, t, zz) => {
+    const n3 = R.cols * R.rows * 3; if (!AC || AC.length !== n3) AC = new Float32Array(n3); AC.fill(0);
+    const hx = R.w / 2 / R.px, hy = R.h / 2 / R.px, near = ss(3.6, 4.8, zz);
+    for (let i = 0; i < 3; i++) {
+      const lz = zz - i; if (lz < -0.65 || lz > 1) continue;
+      const a = ss(-0.6, -0.2, lz) * (1 - ss(0.5, 0.95, lz)); if (a < 0.02) continue;
+      const f = Math.pow(RATIO, lz), S = scenes[i], ex = S.X(t), sh = ss(0, 0.42, lz), c = WEB[i], fr = [2.5, 2.1, 1.8][i], w = [9, 6, 5][i], ox = 20 + i * 13 + t * 0.012, gx = i === 1 ? -0.42 : -0.25, gy = i === 1 ? 0.16 : 0.2;
+      for (let j = 0; j < R.rows; j++) for (let q = 0; q < R.cols; q++) {
+        const x = ((q + 0.5) / R.cols * 2 * hx - hx) / f + ex[0] * sh, y = (hy - (j + 0.5) / R.rows * 2 * hy) / f + ex[1] * sh, r = Math.hypot(x, y); if (r > 1.7) continue;
+        let u = x * fr + ox, v = y * fr + 30; if (i) { const dx = x - gx, dy = y - gy, d = Math.hypot(dx, dy) + 0.05; u = Math.atan2(dy, dx) * 2.6 + 40 + i * 9; v = Math.log(d) * 1.6 + 20 - t * 0.02; }
+        const n1 = nz(u, v), n2 = nz(u * 2.3 + 11, v * 2.3 + 5), n4 = nz(u * 5.1 + 3, v * 5.1), m = n1 * 0.62 + n2 * 0.26 + n4 * 0.12, rg = 1 - Math.abs(2 * m - 1), fil = Math.max(0, rg) ** w, knot = fil * Math.max(0, nz(u * 3.1 + 60, v * 3.1 + 60) - 0.55) * 3.4, e = ss(1.62, 1.1, r) * a, l = (fil * 0.34 + (n4 > 0.7 ? fil * 0.3 : 0)) * e, k = knot * 0.65 * e, o = (j * R.cols + q) * 3;
+        AC[o] += c[0] * l + k; AC[o + 1] += c[1] * l + k * 0.82; AC[o + 2] += c[2] * l + k * 0.95;
+      }
     }
+    if (near > 0.01) for (let j = 0; j < R.rows; j++) for (let q = 0; q < R.cols; q++) {
+      const x = (q + 0.5) / R.cols * 2 * hx - hx, y = hy - (j + 0.5) / R.rows * 2 * hy, g = y * 0.8 - x * 0.45 + 0.12 * Math.sin(x * 1.4), n1 = fb(x * 1.6 + 60, y * 1.6 + 60), l = Math.exp(-((g / 0.5) ** 2)) * Math.max(0, n1 - 0.36) * 0.34 * near, o = (j * R.cols + q) * 3;
+      AC[o] += l * 0.75; AC[o + 1] += l * 0.68; AC[o + 2] += l;
+    }
+    for (const i of [3, 4]) {
+      const lz = zz - i; if (lz < -0.6 || lz > 0.97) continue;
+      const a = ss(-0.6, -0.2, lz) * (1 - ss(0.58, 0.97, lz)), f = Math.pow(RATIO, lz), sh = ss(0, 0.42, lz); if (a < 0.02) continue;
+      if (i === 3) { const at = (x, y) => [(x - 0.36 * (1 - sh)) * f, (y * 0.97 - 0.1 * 0.97 * (1 - sh)) * f], A = at(0, 0), M = at(0.78, 0.3), T3 = at(0.95, -0.25); disk(R, A[0], A[1], 0.36 * f, 0.45, t * 0.03, 1, 4, 11, [1, 0.84, 0.56], [0.62, 0.76, 1], a * 1.5, 11); disk(R, M[0], M[1], 0.72 * f, 1.12, 0.5 + t * 0.012, 1.3, 2, 12, [1, 0.88, 0.68], [0.7, 0.8, 1], a * 1.6, 33); disk(R, T3[0], T3[1], 0.24 * f, 0.7, 1 + t * 0.03, 2.4, 2, 9, [0.85, 0.9, 1], [0.6, 0.78, 1], a * 1.3, 51); }
+      else { const sp = t * 0.025, e = scenes[4].X(t), px = (e[0] * Math.cos(sp) - e[1] * Math.sin(sp)) * sh, py = (e[0] * Math.sin(sp) + e[1] * Math.cos(sp)) * Math.cos(0.5) * sh; disk(R, -px * f, -py * f, 3.1 * f, 0.5, sp, 0.75, 4, 11.2 * 0.68, [1, 0.8, 0.5], [0.58, 0.73, 1], a * 1.75, 21); }
+    }
+    for (let o = 0; o < n3 / 3; o++) { const r2 = AC[o * 3], g2 = AC[o * 3 + 1], b2 = AC[o * 3 + 2]; paint(R, o, r2, g2, b2, 0.32 * r2 + 0.46 * g2 + 0.26 * b2, W); R.Z[o] = -6; }
+  };
+  const drawEarth = (R, W, t, f, a, st) => {
+    const R0 = 0.86 * f, tilt = 23.4 / DEG, spin = t * 0.16 + (st && st.drag ? st.drag.x * 0.006 : 0), ct = Math.cos(tilt), sT = Math.sin(tilt), cs = Math.cos(spin), sn = Math.sin(spin), sun = [-0.74, 0.26, 0.62], sl = Math.hypot(...sun), sx = sun[0] / sl, sy = sun[1] / sl, sz = sun[2] / sl, hx = sx, hy = sy, hz = sz + 1, hl = Math.hypot(hx, hy, hz);
+    for (let j = 0; j < R.rows; j++) for (let i = 0; i < R.cols; i++) {
+      const x = ((i + 0.5) * R.cw + R.ox - R.w / 2) / R.px / R0, y = (R.h / 2 - (j + 0.5) * R.ch - R.oy) / R.px / R0, d2 = x * x + y * y, o = j * R.cols + i;
+      if (d2 > 1.7) continue;
+      if (d2 >= 1) { const d = Math.sqrt(d2) - 1, lit = Math.max(0, (x * sx + y * sy) / (d + 1) * 0.75 + 0.32), g = (Math.exp(-d * 24) * 0.75 + Math.exp(-d * 7) * 0.16) * lit * a; paint(R, o, 0.22 * g, 0.55 * g, g, 0.62 * g, W); continue; }
+      const z = Math.sqrt(1 - d2), X = x * ct + y * sT, Y = -x * sT + y * ct, x2 = X * cs - z * sn, z2 = X * sn + z * cs, lat = Math.asin(Math.max(-1, Math.min(1, Y))) * DEG, lon = Math.atan2(z2, x2) * -DEG, mu = x * sx + y * sy + z * sz, day = ss(-0.1, 0.22, mu), al = Math.abs(lat);
+      const ld = landAt(lat, lon), land = ss(0.42, 0.58, ld), el = fb(lon * 0.13 + 40, lat * 0.13 + 40), wetb = fb(lon * 0.06 + 9, lat * 0.09 + 30), ice = Math.max(ss(66, 74, al + el * 10) * land, ss(76, 82, al + el * 8)), dry = Math.exp(-(((al - 23) / 11) ** 2)) * (0.35 + wetb), cold = ss(44, 64, al);
+      let cr = 0.08 + 0.42 * dry + 0.12 * el + 0.1 * cold, cg = 0.26 + 0.12 * dry + 0.16 * el * (1 - dry), cb = 0.06 + 0.1 * dry + 0.08 * cold;
+      const shelf = ss(0.02, 0.42, ld) * (1 - land), oc = 0.8 + 0.3 * nz(lon * 0.2, lat * 0.3 + 7);
+      cr = cr * land + (0.015 + shelf * 0.05) * oc * (1 - land); cg = cg * land + (0.075 + shelf * 0.2) * oc * (1 - land); cb = cb * land + (0.27 + shelf * 0.2) * oc * (1 - land);
+      cr += (0.86 - cr) * ice; cg += (0.92 - cg) * ice; cb += (1 - cb) * ice;
+      const swx = 6 * nz(lon * 0.05 + t * 0.012, lat * 0.07 + 50), swy = 5 * nz(lon * 0.06 + 30, lat * 0.06 - t * 0.01 + 5), cl0 = fb((lon + t * 0.55) * 0.075 + swx * 0.35 + 70, lat * 0.12 + swy * 0.35 + 70), band = 0.1 * Math.cos(lat * 0.105) - 0.05, cl = ss(0.5, 0.72, cl0 + band), sh = ss(0.52, 0.74, fb((lon + t * 0.55 + 1.6) * 0.075 + swx * 0.35 + 70, (lat - 1.4) * 0.12 + swy * 0.35 + 70) + band) * 0.4 * (1 - cl);
+      const dif = Math.max(0, mu) ** 0.85 * 1.25, sp = Math.max(0, (x * hx + y * hy + z * hz) / hl), spec = (1 - land) * (1 - cl) * (sp ** 60 * 0.85 + sp ** 12 * 0.12);
+      cr = (cr * (1 - cl) * (1 - sh) + cl * 0.94) * dif + spec; cg = (cg * (1 - cl) * (1 - sh) + cl * 0.96) * dif + spec * 0.95; cb = (cb * (1 - cl) * (1 - sh) + cl) * dif + spec * 0.85;
+      const night = 1 - ss(-0.16, 0.06, mu), city = land * (1 - ice) * (1 - cl * 0.75) * night * Math.max(0, nz(lon * 0.9 + 9, lat * 0.9 + 9) * nz(lon * 0.17 + 50, lat * 0.2 + 3) * 2.2 - 0.42) * (1 - ss(52, 66, al)) * (lat > -38 ? 1 : 0) * 2.6;
+      cr += city; cg += city * 0.72; cb += city * 0.34;
+      const term = Math.exp(-(((mu - 0.03) / 0.09) ** 2)) * 0.09; cr += term * 1.3; cg += term * 0.5;
+      const rim = (1 - z) ** 2.6 * (0.12 + day) * 0.75; cr = cr * (1 - rim * 0.5) + rim * 0.26; cg = cg * (1 - rim * 0.4) + rim * 0.58; cb = cb * (1 - rim * 0.2) + rim;
+      cr += 0.004; cg += 0.008; cb += 0.02 * z;
+      paint(R, o, cr * a, cg * a, cb * a, (0.3 * cr + 0.5 * cg + 0.22 * cb) * a, W); R.Z[o] = z * R0 * 0.5;
+    }
+    const ma = t * 0.1, mr = 1.42 * f, mx = Math.cos(ma) * mr, mz = Math.sin(ma) * 0.62, my = Math.sin(ma) * mr * 0.16;
+    for (const s of SPH) { if (s[2] < -0.1) continue; const d = Math.max(0, s[0] * sx + s[1] * sy + s[2] * sz), c = 0.68 + 0.45 * fb(s[0] * 3 + 9, s[1] * 3 + 9), m = nz(s[0] * 2 + 20, s[1] * 2 + 7) > 0.56 ? 0.62 : 1; pt(mx + s[0] * 0.15 * f, my + s[1] * 0.15 * f, mz + s[2] * 0.03, 0.86, 0.85, 0.84, Math.min(0.95, (0.015 + 0.95 * d) * c * m * a)); }
   };
 
   const bgStars = (() => { const r = rng(9), s = []; for (let k = 0; k < 500; k++) s.push([(r() * 2 - 1) * 2.6, (r() * 2 - 1) * 1.6, r(), r() * 6.28]); return s; })();
 
-  let z = 0, zt = 0;
+  let z = 0, zt = 0, W = null, WR = 0, was = 0;
   const tour = (t) => {
     const per = HOLD + GLIDE, k = Math.floor(t / per), f = t - k * per;
     if (k >= LAST) return LAST;
@@ -296,7 +328,7 @@ ASCII.register("cosmos", (opts = {}) => {
   };
 
   return {
-    render: { fontSize: opts.fontSize || 8, ramp: " .:-=+*xo%#&@", message: " ", typed: "", glitchUntil: 1.2, bloom: 0.8 },
+    render: { fontSize: opts.fontSize || 7, ramp: " .,:;-=+*xo%#&@", message: " ", typed: "", glitchUntil: 1.2, bloom: 0.8 },
     scale: 1,
     still: 0,
     loop: live ? null : (HOLD + GLIDE) * LAST + 4,
@@ -308,10 +340,12 @@ ASCII.register("cosmos", (opts = {}) => {
     reset() { z = 0; zt = 0; },
     frame(R, t, st) {
       n = 0; g = 0;
+      if (WR !== R.cols) { WR = R.cols; W = ramp(R, " .,:;-=+*xo%#&@"); }
       if (live) {
         if (st && st.drag) { const dy = st.drag.y - (this._dy || 0); this._dy = st.drag.y; if (st.drag.down || Math.abs(dy) > 0.01) zt = Math.max(0, Math.min(LAST, zt - dy * 0.006)); }
         z += (zt - z) * 0.09;
       } else z = tour(t);
+      backdrop(R, t, z);
       for (const s of bgStars) gp(s[0], s[1], -1, 0.85, 0.88, 1, (0.02 + 0.03 * s[2]) * (0.6 + 0.4 * Math.sin(t * 2 + s[3])));
       for (let i = 0; i <= LAST; i++) {
         const lz = z - i;
@@ -321,8 +355,15 @@ ASCII.register("cosmos", (opts = {}) => {
         const f = Math.pow(RATIO, lz), shift = ss(0.0, 0.42, lz);
         const S = scenes[i];
         if (S.solar) drawSolar(S, t, f, shift, a);
-        else if (S.earth) drawEarth(t, f, a);
+        else if (S.earth) drawEarth(R, W, t, f, a, st);
         else drawStatic(S, t, f, shift, a);
+      }
+      if (live && st) {
+        const v = Math.min(1, Math.abs(zt - z) * 1.1), k = z / LAST;
+        st.sfx.loop("void", { wave: "brown", cut: 90 + 90 * k, gain: 0.55, glide: 0.4 });
+        st.sfx.loop("whoosh", { wave: "white", filter: "bandpass", cut: 260 + 1500 * v, q: 0.9, gain: 0.2 * v ** 1.5, glide: 0.09, wet: 0.35 });
+        [[55, 0], [82.4, 0.12], [110, 0.3], [164.8, 0.5], [220, 0.68], [277.2, 0.84]].forEach(([f, at], i) => st.sfx.loop("p" + i, { f: f * (1 + 0.0015 * Math.sin(t * 0.7 + i)), gain: (i ? 0.03 : 0.09) * ss(at - 0.1, at + 0.08, k + 0.1) * (0.75 + 0.25 * Math.sin(t * 0.4 + i * 1.9)), wet: 0.9, glide: 0.6 }));
+        const lv = Math.round(z); if (lv !== was) { was = lv; [440, 659.3].forEach((f, i) => st.sfx.hit({ f: f * (1 + lv * 0.125), dur: 2.4, attack: 0.05, gain: 0.03, at: i * 0.09, wet: 1 })); }
       }
       if (n) R.points(n, X, Y, Z, C, L);
       if (g) R.points(g, GX, GY, GZ, GC, GL, { glow: true });
