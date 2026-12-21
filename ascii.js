@@ -23,6 +23,9 @@
     return next;
   };
 
+  let shared = null;
+  const programs = new WeakMap();
+
   class Renderer {
     constructor(canvas, opts) {
       this.canvas = canvas;
@@ -112,7 +115,13 @@
     }
 
     initGL() {
-      const gl = this.canvas.getContext("webgl2", { antialias: false, premultipliedAlpha: false, alpha: false, preserveDrawingBuffer: !!this.opts.keep });
+      this.surface = this.canvas;
+      if (this.opts.shared) {
+        shared ||= document.createElement("canvas");
+        this.surface = shared;
+        this.blit = this.canvas.getContext("2d", { alpha: false });
+      }
+      const gl = this.surface.getContext("webgl2", { antialias: false, premultipliedAlpha: false, alpha: false, preserveDrawingBuffer: !!this.opts.keep });
       this.gl = gl;
       const vs = `#version 300 es
 in vec2 p; void main(){ gl_Position = vec4(p, 0., 1.); }`;
@@ -153,13 +162,7 @@ void main(){
         for (let i = 0; i < nu; i++) { const a = gl.getActiveUniform(pr, i); u[a.name] = gl.getUniformLocation(pr, a.name); }
         return { pr, u };
       };
-      this.pChars = prog(fsChars);
-      this.pBloom = prog(fsBloom);
-      const buf = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-      gl.enableVertexAttribArray(0);
-      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      const made = programs.get(gl);
       const tex = (filter) => {
         const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
@@ -172,6 +175,21 @@ void main(){
       this.atlasTex = tex(gl.LINEAR);
       this.frameTex = tex(gl.LINEAR_MIPMAP_LINEAR);
       this.fbo = gl.createFramebuffer();
+      if (made) { [this.pChars, this.pBloom] = made; return; }
+      this.pChars = prog(fsChars);
+      this.pBloom = prog(fsBloom);
+      programs.set(gl, [this.pChars, this.pBloom]);
+      const buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    }
+
+    dispose() {
+      const gl = this.gl;
+      for (const t of [this.gridTex, this.atlasTex, this.frameTex]) gl.deleteTexture(t);
+      gl.deleteFramebuffer(this.fbo);
     }
 
     sizeGL() {
@@ -216,7 +234,7 @@ void main(){
         }
         if (z <= this.Z[id]) continue;
         const f = let_ ? (let_.length ? let_[i] : 1) : 0;
-        this.Z[id] = z; this.L[id] = l; this.F[id] = f; this.P[id] = i + off;
+        this.Z[id] = z; this.L[id] = l; this.force[id] = -1; this.F[id] = f; this.P[id] = i + off;
         this.CR[id] = cr * l; this.CG[id] = cg * l; this.CB[id] = cb * l;
         this.O[id] = outline && !f ? 1 : 0;
       }
@@ -268,6 +286,7 @@ void main(){
       const typed = this.opts.typed;
       if (typed && state && state.intro && t < 1.4) this.intro(t, typed);
       const gl = this.gl, W = this.canvas.width, H = this.canvas.height;
+      if (this.blit && (this.surface.width !== W || this.surface.height !== H)) { this.surface.width = W; this.surface.height = H; }
       gl.bindTexture(gl.TEXTURE_2D, this.gridTex);
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, cols, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
@@ -295,6 +314,7 @@ void main(){
       gl.uniform3f(pb.u.bg, bg[0], bg[1], bg[2]);
       gl.uniform1f(pb.u.bloom, this.opts.bloom === false ? 0 : typeof this.opts.bloom === "number" ? this.opts.bloom : 1);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      if (this.blit) this.blit.drawImage(this.surface, 0, 0);
     }
 
     intro(t, typed) {
@@ -321,13 +341,15 @@ void main(){
   const pieces = {};
   const register = (id, make) => { pieces[id] = make; };
 
+  const silent = { loop() {}, hit() {}, close() {} };
+
   const mount = (canvas, id, opts = {}) => {
     const piece = pieces[id](opts);
     const R = new Renderer(canvas, { ...piece.render, ...opts.render });
     const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const fps = opts.fps || 30;
-    const state = { intro: opts.intro !== false, drag: { x: 0, y: 0, vx: 0, vy: 0, down: false }, pointer: { x: 0, y: 0, on: false } };
-    let start = performance.now(), last = -1e9, raf = 0, visible = true, alive = true, paused = false;
+    const state = { intro: opts.intro !== false, drag: { x: 0, y: 0, vx: 0, vy: 0, down: false }, pointer: { x: 0, y: 0, on: false }, sfx: opts.sound && window.ASCII.sound ? window.ASCII.sound.open(piece.volume) : silent };
+    let start = performance.now(), last = -1e9, raf = 0, visible = true, alive = true, paused = false, drawn = false;
     const io = new IntersectionObserver(([e]) => { visible = e.isIntersecting; });
     io.observe(canvas);
     const now = () => (performance.now() - start) / 1000;
@@ -375,10 +397,10 @@ void main(){
       });
     }
     const tick = () => {
-      if (!alive) return;
-      raf = requestAnimationFrame(tick);
+      if (!alive || (reduce && drawn)) return;
+      if (!opts.manual) raf = requestAnimationFrame(tick);
       const ms = performance.now();
-      if (paused || !visible || ms - last < 1000 / fps - 2) return;
+      if (paused || !visible || (!opts.manual && ms - last < 1000 / fps - 2)) return;
       last = ms;
       if (!R.resize()) return;
       let t = now();
@@ -388,14 +410,86 @@ void main(){
       R.begin(piece.scale || 1);
       piece.frame(R, t, state);
       R.end(t, state);
+      drawn = true;
       if (reduce) cancelAnimationFrame(raf);
     };
-    raf = requestAnimationFrame(tick);
+    if (!opts.manual) raf = requestAnimationFrame(tick);
     return {
-      stop() { alive = false; cancelAnimationFrame(raf); io.disconnect(); offs.forEach((f) => f()); },
+      step: tick,
+      stop() { alive = false; cancelAnimationFrame(raf); io.disconnect(); offs.forEach((f) => f()); state.sfx.close(); R.dispose(); },
       pause(v) { paused = !!v; },
     };
   };
 
-  window.ASCII = { register, mount, ss, rng, pieces, Renderer };
+  const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+
+  const cloud = (cap, gamma = 1, gain = 1) => ({
+    n: 0, X: new Float32Array(cap), Y: new Float32Array(cap), Z: new Float32Array(cap), C: new Float32Array(cap * 3), L: new Float32Array(cap),
+    add(x, y, z, r, g, b, l) {
+      const i = this.n;
+      if (i >= cap || !(l > 0.01)) return;
+      this.X[i] = x; this.Y[i] = y; this.Z[i] = z;
+      this.C[i * 3] = r; this.C[i * 3 + 1] = g; this.C[i * 3 + 2] = b;
+      this.L[i] = Math.min(1, gain * (gamma === 1 ? l : l ** gamma));
+      this.n++;
+    },
+    draw(R, o) { R.points(this.n, this.X, this.Y, this.Z, this.C, this.L, o); this.n = 0; },
+  });
+
+  const camera = (yaw, pitch, dx = 0, dy = 0, dz = 0) => {
+    const c = Math.cos(yaw), s = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+    return (x, y, z) => { const a = x * c + z * s, b = -x * s + z * c; return [a + dx, y * cp - b * sp + dy, y * sp + b * cp + dz]; };
+  };
+
+  const noise = (seed) => {
+    const r = rng(seed), g = Float32Array.from({ length: 4096 }, () => r());
+    return (x, y) => {
+      const X = Math.floor(x), Y = Math.floor(y), u = x - X, v = y - Y, a = u * u * (3 - 2 * u), b = v * v * (3 - 2 * v);
+      const y0 = (Y & 63) << 6, y1 = ((Y + 1) & 63) << 6, x0 = X & 63, x1 = (X + 1) & 63;
+      return (g[y0 | x0] * (1 - a) + g[y0 | x1] * a) * (1 - b) + (g[y1 | x0] * (1 - a) + g[y1 | x1] * a) * b;
+    };
+  };
+
+  const lathe = (prof, dens) => {
+    const out = [];
+    for (let k = 1; k < prof.length; k++) {
+      const [r0, y0] = prof[k - 1], [r1, y1] = prof[k], len = Math.hypot(r1 - r0, y1 - y0) || 1e-4, st = Math.max(1, Math.ceil(len * dens));
+      const nr = (y1 - y0) / len, ny = -(r1 - r0) / len;
+      for (let i = 0; i < st; i++) {
+        const f = (i + 0.5) / st, r = r0 + (r1 - r0) * f, y = y0 + (y1 - y0) * f, m = Math.max(3, Math.ceil(6.2832 * r * dens));
+        for (let j = 0; j < m; j++) { const a = (j + (i % 2) * 0.5) / m * 6.283185; out.push(Math.cos(a) * r, y, Math.sin(a) * r, Math.cos(a) * nr, ny, Math.sin(a) * nr); }
+      }
+    }
+    return Float32Array.from(out);
+  };
+
+  const scene = (R, view) => {
+    const { cols, rows, cw, ch, px } = R, n = cols * rows, hw = R.w / 2 - R.ox, hh = R.h / 2 - R.oy;
+    const s = { n, Z: new Float32Array(n).fill(-1e9), N: new Float32Array(n * 3), A: new Float32Array(n * 3), P: new Float32Array(n * 3), M: new Uint8Array(n) };
+    s.cell = (x, y, z) => { const p = view(x, y, z), k = CAM / (CAM - p[2]), c = Math.floor((hw + p[0] * k * px) / cw), r = Math.floor((hh - p[1] * k * px) / ch); return c < 0 || r < 0 || c >= cols || r >= rows || p[2] > CAM - 0.2 ? -1 : r * cols + c; };
+    s.add = (x, y, z, nx, ny, nz, r, g, b, m = 1) => {
+      const p = view(x, y, z), d = CAM - p[2];
+      if (d < 0.2) return;
+      const k = CAM / d, c = Math.floor((hw + p[0] * k * px) / cw), q = Math.floor((hh - p[1] * k * px) / ch);
+      if (c < 0 || q < 0 || c >= cols || q >= rows) return;
+      const i = q * cols + c;
+      if (p[2] <= s.Z[i]) return;
+      const j = i * 3;
+      s.Z[i] = p[2]; s.M[i] = m;
+      s.N[j] = nx; s.N[j + 1] = ny; s.N[j + 2] = nz;
+      s.A[j] = r; s.A[j + 1] = g; s.A[j + 2] = b;
+      s.P[j] = x; s.P[j + 1] = y; s.P[j + 2] = z;
+    };
+    return s;
+  };
+
+  const paint = (R, i, r, g, b, l, ramp, gamma = 0.62) => {
+    if (l < 0.015) return;
+    const m = Math.max(r, g, b) || 1, q = Math.min(1, l) ** gamma, c = ramp[Math.min(ramp.length - 1, Math.floor(q * ramp.length))], k = (0.28 + 0.8 * q) / m;
+    if (c < 0) return;
+    R.L[i] = 0.5; R.CR[i] = Math.min(1, r * k); R.CG[i] = Math.min(1, g * k); R.CB[i] = Math.min(1, b * k); R.force[i] = c;
+  };
+  const ramp = (R, s) => [...s].map((c) => (c === " " ? -1 : R.index.get(c)));
+
+  window.ASCII = { register, mount, ss, rng, pieces, Renderer, kit: { clamp, cloud, camera, noise, lathe, scene, paint, ramp } };
 })();
