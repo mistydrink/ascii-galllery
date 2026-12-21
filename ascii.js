@@ -327,12 +327,13 @@ void main(){
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       if (this.blit) this.blit.drawImage(this.surface, 0, 0);
       if (this.fence) gl.deleteSync(this.fence);
+      this.sentAt = performance.now();
       this.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       gl.flush();
     }
 
     get drawing() {
-      return !!this.fence && !this.gl.isContextLost() && this.gl.getSyncParameter(this.fence, this.gl.SYNC_STATUS) !== this.gl.SIGNALED;
+      return !!this.fence && performance.now() - this.sentAt < 250 && !this.gl.isContextLost() && this.gl.getSyncParameter(this.fence, this.gl.SYNC_STATUS) !== this.gl.SIGNALED;
     }
 
     intro(t, typed) {
@@ -356,6 +357,62 @@ void main(){
     }
   }
 
+  let sheet = null, pen = null, pixels = null, near = null, far = null, nearPen = null, farPen = null;
+  const board = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
+
+  class SoftRenderer extends Renderer {
+    initGL() {
+      if (!near) { near = board(1, 1); far = board(1, 1); nearPen = near.getContext("2d", { willReadFrequently: true }); farPen = far.getContext("2d", { willReadFrequently: true }); }
+      this.flat = this.canvas.getContext ? this.canvas.getContext("2d", { alpha: false }) : null;
+    }
+    sizeGL() {}
+    dispose() {}
+    get drawing() { return false; }
+    uploadAtlas() {
+      const { atlas, gw, gh, chars } = this, d = atlas.getContext("2d").getImageData(0, 0, atlas.width, atlas.height).data;
+      this.ink = new Uint8Array(atlas.width * gh);
+      for (let i = 0; i < this.ink.length; i++) this.ink[i] = d[i * 4 + 3];
+      this.cover = chars.map((_, c) => { let s = 0; for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) s += this.ink[y * atlas.width + c * gw + x]; return s / (gw * gh * 255); });
+    }
+    present() {
+      const { cols, rows, dpr, cw, ch, cells, ink, gw, gh, cover } = this, W = this.canvas.width, H = this.canvas.height, AW = this.atlas.width;
+      if (!sheet || sheet.width !== W || sheet.height !== H) { sheet = board(W, H); pen = sheet.getContext("2d", { willReadFrequently: true }); pixels = pen.createImageData(W, H); }
+      if (near.width !== cols || near.height !== rows) { near.width = cols; near.height = rows; far.width = Math.ceil(cols / 5); far.height = Math.ceil(rows / 3); }
+      const out = new Uint32Array(pixels.data.buffer), glow = nearPen.createImageData(cols, rows), gd = glow.data;
+      out.fill(0xff000000);
+      for (let r = 0; r < rows; r++) {
+        const y0 = Math.round((this.oy + r * ch) * dpr), y1 = Math.min(H, Math.round((this.oy + (r + 1) * ch) * dpr));
+        for (let c = 0; c < cols; c++) {
+          const p = (r * cols + c) * 4, k = cells[p + 3] - 1;
+          gd[p + 3] = 255;
+          if (k < 0) continue;
+          const R = cells[p], G = cells[p + 1], B = cells[p + 2], v = cover[k];
+          gd[p] = R * v; gd[p + 1] = G * v; gd[p + 2] = B * v;
+          const x0 = Math.round((this.ox + c * cw) * dpr), x1 = Math.min(W, Math.round((this.ox + (c + 1) * cw) * dpr));
+          for (let y = Math.max(0, y0); y < y1; y++) {
+            let a = Math.min(gh - 1, y - y0) * AW + k * gw + 1, o = y * W + x0;
+            for (let x = x0; x < x1; x++, a++, o++) { const i = ink[a]; if (i) out[o] = 0xff000000 | (((B * i) >> 8) << 16) | (((G * i) >> 8) << 8) | ((R * i) >> 8); }
+          }
+        }
+      }
+      pen.globalCompositeOperation = "source-over"; pen.globalAlpha = 1;
+      pen.putImageData(pixels, 0, 0);
+      const bloom = this.opts.bloom === false ? 0 : typeof this.opts.bloom === "number" ? this.opts.bloom : 1;
+      if (bloom) {
+        nearPen.putImageData(glow, 0, 0);
+        farPen.imageSmoothingQuality = "medium"; farPen.drawImage(near, 0, 0, far.width, far.height);
+        pen.globalCompositeOperation = "lighter"; pen.globalAlpha = Math.min(1, bloom);
+        pen.drawImage(near, this.ox * dpr, this.oy * dpr, cols * cw * dpr, rows * ch * dpr);
+        pen.drawImage(far, this.ox * dpr, this.oy * dpr, cols * cw * dpr, rows * ch * dpr);
+      }
+      this.sheet = sheet;
+      if (this.flat) this.flat.drawImage(sheet, 0, 0);
+    }
+  }
+
+  const ATTRS = (o) => ({ antialias: false, premultipliedAlpha: false, alpha: false, preserveDrawingBuffer: !!o.keep });
+  const makeRenderer = (canvas, opts) => (opts.shared || canvas.getContext("webgl2", ATTRS(opts)) ? new Renderer(canvas, opts) : new SoftRenderer(canvas, opts));
+
   const pieces = {};
   const register = (id, make) => { pieces[id] = make; };
 
@@ -363,7 +420,9 @@ void main(){
 
   const mount = (canvas, id, opts = {}) => {
     const piece = pieces[id](opts);
-    const R = new Renderer(canvas, { ...piece.render, ...opts.render });
+    const R = makeRenderer(canvas, { ...piece.render, ...opts.render });
+    const lost = (e) => { e.preventDefault(); opts.onlost?.(); };
+    canvas.addEventListener("webglcontextlost", lost);
     const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const fps = opts.fps || 30;
     const state = { intro: opts.intro !== false, drag: { x: 0, y: 0, vx: 0, vy: 0, down: false }, pointer: { x: 0, y: 0, on: false }, sfx: opts.sound && window.ASCII.sound ? window.ASCII.sound.open(piece.volume) : silent };
@@ -435,7 +494,7 @@ void main(){
     if (!opts.manual) raf = requestAnimationFrame(tick);
     return {
       step: tick,
-      stop() { alive = false; cancelAnimationFrame(raf); io.disconnect(); offs.forEach((f) => f()); state.sfx.close(); R.dispose(); },
+      stop() { alive = false; cancelAnimationFrame(raf); io.disconnect(); canvas.removeEventListener("webglcontextlost", lost); offs.forEach((f) => f()); state.sfx.close(); R.dispose(); },
       pause(v) { paused = !!v; },
     };
   };
@@ -510,5 +569,5 @@ void main(){
   };
   const ramp = (R, s) => [...s].map((c) => (c === " " ? -1 : R.index.get(c)));
 
-  window.ASCII = { register, mount, ss, rng, pieces, Renderer, kit: { clamp, cloud, camera, noise, lathe, scene, paint, ramp } };
+  window.ASCII = { register, mount, ss, rng, pieces, Renderer, SoftRenderer, makeRenderer, kit: { clamp, cloud, camera, noise, lathe, scene, paint, ramp } };
 })();
