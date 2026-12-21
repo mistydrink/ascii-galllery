@@ -30,7 +30,7 @@
 
   const ensure = () => {
     if (R) return;
-    R = new ASCII.Renderer(canvas, { fontSize: +ctl.density.value, fixedFont: true, ramp: SETS[ctl.set.value], message: " ", bloom: ctl.glow.checked, keep: true });
+    R = ASCII.makeRenderer(canvas, { fontSize: +ctl.density.value, fixedFont: true, ramp: SETS[ctl.set.value], message: " ", bloom: ctl.glow.checked, keep: true });
   };
 
   const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
