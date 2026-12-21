@@ -5,9 +5,16 @@ const pieces = [
   { id: "rose", name: "Rose", year: "2026", cursor: "tap", credit: EDDIE },
   { id: "blackhole", name: "Black Hole", year: "2026", cursor: "drag" },
   { id: "butterfly", name: "Butterfly", year: "2026", credit: EDDIE },
-  { id: "trench", name: "No Man's Land", year: "2026" },
+  { id: "trench", name: "No Man's Land", year: "2026", cursor: "tap" },
   { id: "cosmos", name: "Pale Blue Dot", year: "2026", cursor: "drag" },
   { id: "rain", name: "Ame", year: "2026" },
+  { id: "beacon", name: "Beacon", year: "2026", cursor: "drag" },
+  { id: "medusa", name: "Medusa", year: "2026" },
+  { id: "nightwatch", name: "Nightwatch", year: "2026" },
+  { id: "checkmate", name: "Checkmate", year: "2026", cursor: "drag" },
+  { id: "koi", name: "Koi", year: "2026", cursor: "tap" },
+  { id: "summit", name: "Summit", year: "2026", cursor: "drag" },
+  { id: "hourglass", name: "Hourglass", year: "2026", cursor: "tap" },
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -33,18 +40,20 @@ pieces.forEach((p) => {
   name.textContent = p.name;
   b.append(c, name);
   list.append(b);
-  cards.push({ el: b, canvas: c, handle: null, id: p.id });
+  cards.push({ el: b, canvas: c, handle: null, due: 0, id: p.id });
 });
 
 const startHero = () => { if (!hero) hero = ASCII.mount(heroCanvas, "wordmark", { interactive: true, fps: 30, render: { fontSize: 9 } }); };
 const stopHero = () => { hero?.stop(); hero = null; };
 
 const N = pieces.length, STEP = 360 / N;
+let ringSeen = false;
+new IntersectionObserver(([e]) => { ringSeen = e.isIntersecting; }).observe(stage);
 let angle = 0, vel = 0, target = null, dragging = false, hovering = false, moved = 0, lastX = 0, spin = 0, radius = 0;
 
 const layout = () => {
   const w = list.offsetWidth;
-  radius = w * (innerWidth < 700 ? 0.55 : 0.95);
+  radius = w * (innerWidth < 700 ? 0.55 : 0.95) * Math.max(1, N / 8.5);
 };
 
 const ringLoop = () => {
@@ -58,6 +67,7 @@ const ringLoop = () => {
       angle += vel + (hovering || still ? 0 : 0.12);
     }
   }
+  let fresh = false, next = null;
   cards.forEach((c, i) => {
     const a = ((i * STEP + angle) * Math.PI) / 180, f = Math.cos(a);
     const x = Math.sin(a) * radius, z = (f - 1) * radius;
@@ -65,14 +75,15 @@ const ringLoop = () => {
     c.el.style.opacity = String(0.25 + 0.75 * Math.max(0, (f + 1) / 2) ** 1.5);
     c.el.style.zIndex = String(Math.round((f + 1) * 100));
     c.el.tabIndex = f > 0.7 ? 0 : -1;
-    c.handle?.pause(f < -0.6);
+    if (!c.handle && f > -0.1 && !fresh) { fresh = true; c.handle = ASCII.mount(c.canvas, c.id, { quality: 0.4, manual: true, render: { shared: true } }); }
+    if (c.handle && f > 0.25) { c.due += f * f; if (!next || c.due > next.due) next = c; }
   });
+  if (next && !fresh && ringSeen) { next.due = 0; next.handle.step(); }
   spin = requestAnimationFrame(ringLoop);
 };
 
 const startRing = () => {
   layout();
-  cards.forEach((c) => { if (!c.handle) c.handle = ASCII.mount(c.canvas, c.id, { quality: 0.4, fps: 20 }); });
   if (!spin) spin = requestAnimationFrame(ringLoop);
 };
 const stopRing = () => {
@@ -154,7 +165,7 @@ const open = (id, push = true) => {
   document.body.style.overflow = "hidden";
   pauseHome(true);
   live?.stop();
-  live = ASCII.mount(art, p.id, { interactive: true, quality: 1, fps: 30 });
+  live = ASCII.mount(art, p.id, { interactive: true, quality: 1, fps: 30, sound: true });
   back.focus();
   pushed = push;
   if (push) history.pushState({ id }, "", `#${id}`);
@@ -176,6 +187,11 @@ const close = (pop = false) => {
 
 back.addEventListener("click", () => close());
 addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+
+const soundBtn = $("sound");
+const showSound = () => { soundBtn.setAttribute("aria-pressed", String(!ASCII.sound.muted)); };
+soundBtn.addEventListener("click", () => { ASCII.sound.muted = !ASCII.sound.muted; showSound(); });
+showSound();
 
 sourceCopy.addEventListener("click", () => {
   navigator.clipboard.writeText(sourceCode.textContent).then(() => {
