@@ -272,6 +272,18 @@ main[hidden] { display: none; }
 
 .back:hover { background: var(--accent-hi); }
 
+.sound { display: grid; place-items: center; width: 48px; height: 48px; margin-left: auto; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: none; color: var(--ink); cursor: pointer; transition: border-color .2s, background .2s; }
+
+.sound:hover { border-color: var(--accent-text); }
+
+.sound:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 3px; }
+
+.sound .off, .sound[aria-pressed="false"] .on { display: none; }
+
+.sound[aria-pressed="false"] .off { display: inline; }
+
+.sound[aria-pressed="false"] { color: var(--mute); }
+
 .viewer-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 .frame {
