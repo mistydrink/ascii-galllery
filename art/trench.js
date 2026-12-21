@@ -2,10 +2,8 @@ ASCII.register("trench", (opts = {}) => {
   const { ss, rng } = ASCII;
   const live = !!opts.interactive;
   const SX = 4, SY = 8, SN = SX * SY;
-  const img = new Image();
-  let ready = false;
-  img.onload = () => { ready = true; key = ""; };
-  img.src = opts.src || "art/assets/trench.png";
+  let img = null, ready = false;
+  fetch(opts.src || "art/assets/trench.png").then((r) => r.blob()).then((b) => createImageBitmap(b)).then((b) => { img = b; ready = true; key = ""; });
 
   let key = "", G = null, GG = null, GI = null, grid = null;
   let base, work, fg, bctx, wctx, curCi, curCol, baseCi, baseCol, baseData, prevBox = null;
