@@ -1,5 +1,5 @@
 ASCII.register("butterfly", (opts = {}) => {
-  const { ss, rng } = ASCII;
+  const { ss, rng, kit: { cloud, noise, paint, ramp } } = ASCII;
   const q = opts.quality || 1;
   const live = !!opts.interactive;
   const CRACK = 2.9, HATCH = 3.3, OPEN_END = 5.6, FOLLOW = 6.3;
@@ -21,7 +21,7 @@ ASCII.register("butterfly", (opts = {}) => {
 
   const FORE = [[-14, 0.82], [-4, 0.9], [10, 0.95], [24, 1.12], [36, 1.33], [43, 1.36], [50, 1.16], [58, 0.72], [66, 0.1]];
   const HIND = [[-88, 0.12], [-78, 0.62], [-66, 0.88], [-54, 0.97], [-42, 0.96], [-28, 0.9], [-12, 0.78], [4, 0.55], [14, 0.3]];
-  const U = Math.round(84 * Math.sqrt(q)), V = Math.round(130 * Math.sqrt(q)), UV = U * V;
+  const U = Math.round((84) * Math.sqrt(q)), V = Math.round((130) * Math.sqrt(q)), UV = U * V;
   const STOPS = [[0.22, 0.03, 0.42], [0.46, 0.1, 0.86], [0.68, 0.32, 1.0], [0.9, 0.74, 1.0]];
   const VEIN = [0.14, 0.04, 0.28];
 
@@ -45,6 +45,9 @@ ASCII.register("butterfly", (opts = {}) => {
         c0 = c0 * (1 - dark) + VEIN[0] * dark; c1 = c1 * (1 - dark) + VEIN[1] * dark; c2 = c2 * (1 - dark) + VEIN[2] * dark;
         a *= 1 - 0.5 * dark;
         if (Math.abs(u - spot) < 0.026 && phase < 0.2) { c0 = 1; c1 = 0.95; c2 = 1; a = 1.25; }
+        const row = Math.floor(u * 46), shg = 0.86 + 0.2 * Math.sin(v * 150 + (row % 2) * 1.57) * Math.sin(u * 150); a *= dark > 0.5 ? 1 : shg;
+        if (edge > 0.6 && Math.abs(u - 0.955) < 0.014 && phase < 0.34) { c0 = 0.86; c1 = 0.8; c2 = 1; a = 0.95; }
+        const eye = Math.hypot((u - 0.6) * 1.5, (v - (veins === 8 ? 0.62 : 0.42)) * 1.7); if (eye < 0.1) { const e2 = eye < 0.03 ? 1 : eye < 0.06 ? 0 : 0.6; c0 = e2 === 1 ? 1 : e2 ? 1 : 0.08; c1 = e2 === 1 ? 0.95 : e2 ? 0.62 : 0.03; c2 = e2 === 1 ? 1 : e2 ? 0.3 : 0.2; a = e2 ? 1.15 : 0.5; }
         col[k * 3] = c0; col[k * 3 + 1] = c1; col[k * 3 + 2] = c2; ao[k] = a;
       }
     }
@@ -154,9 +157,49 @@ ASCII.register("butterfly", (opts = {}) => {
     const B0 = ((cb + sh * 0.1 * cbm) * lum * 1.2 + sheen) * fade;
     const lt = Math.min(1, Math.max(0, (lum * (0.35 + 0.65 * Math.max(cr, cg, cb)) + 0.45 * spec * ao) * fade)) * 0.92;
     if (lt <= 0.02) return;
-    X[n] = px; Y[n] = py; Z[n] = pz; L[n] = lt;
+    X[n] = px; Y[n] = py; Z[n] = pz; L[n] = Math.pow(lt, 0.5);
     C[n * 3] = Math.min(1.4, R0 / lt); C[n * 3 + 1] = Math.min(1.4, G0 / lt); C[n * 3 + 2] = Math.min(1.4, B0 / lt);
     F[n] = fly ? 1 : 0; n++;
+  };
+
+  const nz = noise(63), dust = [], blades = [], blooms = [], flies = Array.from({ length: 34 }, () => [r() * 6 - 3, r() * 2.6 - 1.5, r() * 6.28, 0.5 + r()]);
+  for (let i = 0; i < 170; i++) blades.push([r() * 6.4 - 3.2, 0.3 + r() * 0.62, (r() - 0.5) * 0.5, r() * 6, r()]);
+  for (let i = 0; i < 11; i++) blooms.push([-3 + i * 0.6 + (r() - 0.5) * 0.35, 0.62 + r() * 0.55, r() * 6, 5 + ((r() * 4) | 0)]);
+  const bokeh = Array.from({ length: 15 }, () => [r() * 6.4 - 3.2, r() * 3 - 1.4, 0.16 + r() * 0.3, r() * 6, r()]);
+  const front = cloud(60000, 0.5), air = cloud(40000);
+  let played = {}, wing2 = 0, W2 = null, chirp = 1, chime2 = 8;
+  const garden = (R, t, sfx) => {
+    if (!W2 || W2.k !== R.cols) { W2 = ramp(R, " .,:;-=+*xo%#&@"); W2.k = R.cols; }
+    const hw = R.w / 2 / R.px, hh = R.h / 2 / R.px, on = ss(0, 1.4, t), seam = ss(CRACK - 0.4, HATCH + 0.2, t) * (1 - ss(OPEN_END - 1, OPEN_END + 0.6, t)), wx = fly.x * ss(FOLLOW - 0.3, FOLLOW + 1.2, t), wy = fly.y * ss(FOLLOW - 0.3, FOLLOW + 1.2, t);
+    for (let j = 0; j < R.rows; j++) for (let i = 0; i < R.cols; i++) {
+      if (i & 1) { const o = j * R.cols + i, e = o - 1; R.L[o] = R.L[e]; R.CR[o] = R.CR[e]; R.CG[o] = R.CG[e]; R.CB[o] = R.CB[e]; R.force[o] = R.force[e]; R.Z[o] = -9; continue; }
+      const x = (i + 0.5) / R.cols * 2 * hw - hw, y = hh - (j + 0.5) / R.rows * 2 * hh, ray = Math.max(0, nz((x + y * 0.55) * 1.7 + 20, t * 0.05) - 0.35) * ss(-1.6, 1.3, y + x * 0.2) * 0.3, m = nz(x * 1.1 + 9 - t * 0.03, y * 1.6 + 9) * 0.07;
+      let cr = 0.008 + ray * 0.3 + m * 0.2, cg = 0.011 + ray * 0.36 + m * 0.24, cb = 0.026 + ray * 0.62 + m * 0.6;
+      for (const b of bokeh) { const d = Math.hypot(x - b[0] - 0.12 * Math.sin(t * 0.17 + b[3]), y - b[1] - 0.08 * Math.sin(t * 0.23 + b[3])) / b[2]; if (d < 1) { const k = (0.025 + 0.045 * ss(0.72, 0.95, d)) * ss(1, 0.93, d) * (0.6 + 0.4 * Math.sin(t * 0.5 + b[3] * 3)); cr += k * (0.5 + b[4] * 0.6); cg += k * 0.45; cb += k * (1.2 - b[4] * 0.3); } }
+      const g = Math.exp(-Math.hypot(x, y) * 1.6) * seam * 0.3 + Math.exp(-Math.hypot(x - wx, y - wy) * 2.2) * 0.075 * ss(HATCH, OPEN_END, t); cr += g * 0.7; cg += g * 0.42; cb += g;
+      const o = j * R.cols + i; paint(R, o, cr * on, cg * on, cb * on, (0.3 * cr + 0.45 * cg + 0.3 * cb) * on, W2); R.Z[o] = -9;
+    }
+    const den = R.px / R.cw, wind = Math.sin(t * 0.6);
+    for (const [x, h, lean, p, q2] of blades) { const m = Math.ceil(h * den * 1.1); for (let k = 0; k < m; k++) { const u = k / m, w = (1 - u) * 0.026, sw = (lean + 0.1 * wind + 0.05 * Math.sin(t * 1.4 + p)) * u * u * h; for (let c = -1; c <= 1; c++) front.add(x + sw + c * w * 0.6, -hh - 0.02 + u * h, -0.7 + q2 * 0.3, 0.12 + 0.1 * u, 0.3 + 0.25 * u, 0.3 + 0.2 * u, (0.08 + 0.3 * u * (0.5 + 0.5 * q2)) * on); } }
+    for (const [x, h, p, np] of blooms) {
+      const sw = (0.08 * wind + 0.05 * Math.sin(t * 1.1 + p)) * h, X = x + sw, Y = -hh + h, m = Math.ceil(h * den);
+      for (let k = 0; k < m; k++) { const u = k / m; front.add(x + sw * u * u, -hh + h * u, -0.55, 0.18, 0.44, 0.32, 0.34 * on); front.add(x + sw * u * u + 0.012, -hh + h * u, -0.55, 0.18, 0.4, 0.3, 0.26 * on); }
+      for (let a = 0; a < np; a++) { const th = a / np * 6.283 + p, L2 = 0.13 + 0.03 * Math.sin(p * 9), mr = Math.ceil(L2 * den * 1.4); for (let k = 1; k <= mr; k++) { const u = k / mr, wd = Math.sin(u * 3.1416) ** 0.7 * 0.042, mw = Math.ceil(wd * 2 * den * 1.4) + 1; for (let c = 0; c <= mw; c++) { const e = c / mw * 2 - 1, A = u * L2, B2 = e * wd; front.add(X + Math.cos(th) * A - Math.sin(th) * B2, Y + (Math.sin(th) * A + Math.cos(th) * B2) * 0.62, -0.5, 0.62 + 0.35 * u, 0.7 + 0.2 * u, 1, (0.28 + 0.4 * u) * on); } } }
+      for (let k = 0; k < 20; k++) { const e = Math.sqrt(k / 20) * 0.032, th = k * 2.4; front.add(X + Math.cos(th) * e, Y + Math.sin(th) * e * 0.7, -0.45, 1, 0.82, 0.35, 0.85 * on); }
+    }
+    for (const f of flies) { const x = f[0] + 0.5 * Math.sin(t * 0.21 * f[3] + f[2]) + 0.15 * Math.sin(t * 0.9 + f[2] * 3), y = f[1] + 0.25 * Math.sin(t * 0.33 * f[3] + f[2] * 2), b = Math.max(0, Math.sin(t * 1.1 * f[3] + f[2] * 5)) ** 3 * on; if (b > 0.03) { for (let k = 0; k < 9; k++) air.add(x + r.normal() * 0.026, y + r.normal() * 0.024, 0, 1, 0.86, 0.42, 0.14 * b); air.add(x, y, 0, 1, 0.95, 0.6, b); } }
+    sfx.loop("night", { wave: "white", filter: "bandpass", cut: 4300, q: 14, gain: 0.02, trem: 13 });
+    sfx.loop("breeze", { wave: "white", filter: "bandpass", cut: 420 + 110 * wind, q: 1.2, gain: 0.02, glide: 0.5 });
+    if (t > chirp) { chirp = t + 1.4 + r() * 2.8; const f = 3900 + r() * 500, pan = r() * 1.8 - 0.9; for (let k = 0; k < 3; k++) sfx.hit({ f, dur: 0.035, gain: 0.012, at: k * 0.065, pan, wet: 0.3 }); }
+    const once = (n, at, f) => { if (t >= at && !played[n]) { played[n] = 1; if (t < at + 0.5) f(); } };
+    once("c", CRACK - 0.35, () => { for (let k = 0; k < 11; k++) sfx.hit({ wave: "white", filter: "bandpass", cut: 1500 + r() * 2600, q: 2, dur: 0.02 + r() * 0.03, gain: 0.2, at: k * 0.07 + r() * 0.05, wet: 0.25 }); });
+    once("h", HATCH + 0.15, () => { [392, 523.3, 659.3, 784, 1046.5, 1318.5].forEach((f, k) => sfx.hit({ f, dur: 2.6, attack: 0.03, gain: 0.05, at: k * 0.11, pan: k * 0.25 - 0.6, wet: 1 })); sfx.hit({ wave: "white", filter: "bandpass", cut: 700, cut2: 3000, dur: 0.9, attack: 0.2, gain: 0.09, wet: 0.5 }); });
+    const beat = Math.floor((t - FOLLOW + 0.45) / 0.62); if (t > FOLLOW && beat !== wing2) { wing2 = beat; sfx.hit({ wave: "white", filter: "bandpass", cut: 430, cut2: 900, q: 1.1, dur: 0.13, attack: 0.04, gain: 0.05 + 0.07 * fly.amp, pan: fly.x / hw }); }
+    if (t > chime2 && fly.amp > 0.35) { chime2 = t + 0.5 + r() * 1.1; sfx.hit({ f: [1046.5, 1174.7, 1318.5, 1568, 1760, 2093][(r() * 6) | 0], dur: 1.6, gain: 0.018, pan: fly.x / hw, wet: 1 }); }
+    if (t > FOLLOW && r() < fly.amp * 0.9 + 0.1) for (let k = 0; k < 2; k++) dust.push([wx + r.normal() * 0.22, wy + r.normal() * 0.2, fly.vx * 0.12 + r.normal() * 0.05, fly.vy * 0.12 - 0.03, t, 0.9 + r() * 1.5]);
+    if (t > HATCH && t < HATCH + 1.6) for (let k = 0; k < 5; k++) { const a = r() * 6.28, v = 0.15 + r() * 0.6; dust.push([Math.cos(a) * 0.2, Math.sin(a) * 0.4, Math.cos(a) * v, Math.sin(a) * v, t, 0.8 + r() * 1.8]); }
+    for (let k = dust.length - 1; k >= 0; k--) { const d = dust[k], e = (t - d[4]) / d[5]; if (e > 1) { dust.splice(k, 1); continue; } const a = t - d[4]; air.add(d[0] + d[2] * a, d[1] + d[3] * a - 0.06 * a * a, 0.3, 0.85, 0.62, 1, (1 - e) * (0.35 + 0.5 * Math.max(0, Math.sin(t * 9 + k)))); }
+    front.draw(R, {}); air.draw(R, { glow: true });
   };
 
   const flapBase = (t) => {
@@ -173,12 +216,14 @@ ASCII.register("butterfly", (opts = {}) => {
   };
 
   return {
-    render: { fontSize: opts.fontSize || 9, ramp: ".:;=+*xo%#&@", message: "take flight ", typed: "emerge()", glitchUntil: OPEN_END },
+    volume: 2.6,
+    render: { fontSize: opts.fontSize || 7, ramp: " .,:;-=+*xo%#&@", bloom: 0.75, message: " ", typed: "", glitchUntil: 1.4 },
     scale: 1,
     still: 6,
     frame(Rr, t, st) {
       n = 0;
       const dt = Math.min(0.1, Math.max(0, t - lastT)); lastT = t;
+      garden(Rr, t, st.sfx);
       if (t > 1.0 && t < HATCH + 3.0) {
         const s = ss(1.05, 2.5, t);
         const shiver = 0.05 * Math.sin(t * 46) * ss(2.5, HATCH, t) * (1 - ss(HATCH, HATCH + 0.4, t));
@@ -253,7 +298,7 @@ ASCII.register("butterfly", (opts = {}) => {
         const as = (0.5 + 0.5 * grow) * bscale, ay = 0.165 * (1 - grow);
         for (let k = 0; k < 2 * AN; k++) put(ANT[k * 3] * as, ANT[k * 3 + 1] * as + ay, ANT[k * 3 + 2] * as, 0, 0, 1, ACOL[k * 3], ACOL[k * 3 + 1], ACOL[k * 3 + 2], 1);
       }
-      if (n) Rr.points(n, X, Y, Z, C, L, { letters: F, outline: true });
+      if (n) Rr.points(n, X, Y, Z, C, L, {});
     },
   };
 });
