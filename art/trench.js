@@ -90,11 +90,22 @@ ASCII.register("trench", (opts = {}) => {
   const r = rng(77);
   const shells = [];
   let nextBarrage = live ? 6 : 3.5, scav = null, nextScav = live ? 9 : 2;
+  let sfx = null, nextFlare = live ? 2.5 : 6, rumble = 1, ptr = null;
+  const flares = [];
+  const boom = (sh, t) => {
+    const at = Math.max(0, sh.t0 - t), pan = sh.u * 1.6 - 0.8, g = Math.min(1.5, 0.45 + sh.s * 0.7);
+    if (at > 0.5) sfx.hit({ wave: "sine", f: 1900, f2: 420, dur: 0.75, attack: 0.35, gain: 0.035 * g, at: at - 1.05 > 0 ? at - 1.05 : 0, pan, wet: 0.5 });
+    sfx.hit({ wave: "white", cut: 6500, cut2: 260, dur: 0.32, gain: 0.32 * g, at, pan, wet: 0.5 });
+    sfx.hit({ wave: "brown", cut: 700, cut2: 42, dur: 2.6, gain: 1.9 * g, at, pan, wet: 0.6 });
+    sfx.hit({ f: 105, f2: 26, dur: 0.9, gain: 0.55 * g, at, pan });
+    for (let k = 0; k < 8; k++) sfx.hit({ wave: "white", filter: "bandpass", cut: 1000 + r() * 2600, dur: 0.03, gain: 0.05 * g, at: at + 0.6 + r() * 1.3, pan });
+  };
   const barrage = (t) => {
     const k = 4 + ((r() * 4) | 0);
     for (let i = 0; i < k; i++) {
       const v = 0.62 + r() * 0.1;
-      shells.push({ t0: t + i * (0.25 + r() * 0.6), u: 0.04 + r() * 0.92, v, s: 0.55 + (v - 0.62) * 4.5, d: r(), w: (r() - 0.3) * 0.03 });
+      shells.push({ t0: t + 1.1 + i * (0.25 + r() * 0.6), u: 0.04 + r() * 0.92, v, s: 0.55 + (v - 0.62) * 4.5, d: r(), w: (r() - 0.3) * 0.03 });
+      boom(shells[shells.length - 1], t);
     }
   };
 
@@ -206,11 +217,24 @@ ASCII.register("trench", (opts = {}) => {
 
   let lastT = 0;
   return {
-    render: { fontSize: opts.fontSize || 7, ramp: "!\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^`abcdefghijklmnopqrstuvwxyz{|}~", message: " ", typed: "", glitchUntil: 1.8, bloom: 0.32 },
+    volume: 0.68,
+    render: { fontSize: opts.fontSize || (live ? 6 : 7), ramp: "!\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^`abcdefghijklmnopqrstuvwxyz{|}~", message: " ", typed: "", glitchUntil: 1.8, bloom: 0.32 },
     scale: 1,
     still: 4,
-    frame(R, t) {
+    click(t) {
+      if (!ptr || !grid || shells.length > 9) return;
+      const u = (ptr.x + 1) / 2 * ptr.cols / grid.ic - grid.c0 / grid.ic, v = (ptr.y + 1) / 2;
+      if (u < 0 || u > 1) return;
+      const w = Math.max(0.6, Math.min(0.78, v));
+      shells.push({ t0: t + 0.75, u, v: w, s: 0.55 + (w - 0.62) * 4.5, d: r(), w: (r() - 0.3) * 0.03 }); boom(shells[shells.length - 1], t);
+    },
+    frame(R, t, st) {
       if (!ready) return;
+      sfx = st.sfx; ptr = { x: st.pointer.x, y: st.pointer.y, cols: R.cols };
+      sfx.loop("wind", { wave: "white", filter: "bandpass", cut: 330 + 120 * Math.sin(t * 0.31), q: 2.2, gain: 0.045 + 0.02 * Math.sin(t * 0.47), glide: 0.5 });
+      sfx.loop("low", { wave: "brown", cut: 110, gain: 0.4, glide: 0.5 });
+      if (t > rumble) { rumble = t + 1.2 + r() * 4.5; const n0 = 1 + ((r() * 4) | 0), pan = r() * 1.6 - 0.8; for (let k = 0; k < n0; k++) sfx.hit({ wave: "brown", cut: 150 + r() * 80, cut2: 50, dur: 1.2 + r(), attack: 0.03, gain: 0.28 + r() * 0.25, at: k * (0.18 + r() * 0.3), pan, wet: 0.9 }); }
+      if (t > nextFlare) { nextFlare = t + 13 + r() * 12; flares.push({ t0: t, u: 0.18 + r() * 0.64, dir: r() < 0.5 ? -1 : 1, top: 0.1 + r() * 0.08 }); sfx.hit({ wave: "white", filter: "bandpass", cut: 700, cut2: 2600, q: 2, dur: 1.1, attack: 0.1, gain: 0.05, wet: 0.5 }); sfx.hit({ wave: "white", filter: "bandpass", cut: 1700, dur: 0.12, gain: 0.12, at: 1.25, wet: 0.7 }); }
       const k = `${R.cols}x${R.rows}x${R.cw}x${R.dpr}`;
       if (k !== key) { key = k; glyphs(R); prepare(R); }
       const dt = Math.min(0.1, Math.max(0, t - lastT));
@@ -259,6 +283,8 @@ ASCII.register("trench", (opts = {}) => {
         prevBox = cb;
       } else prevBox = null;
       for (const sh of shells) { const e = t - sh.t0; if (e >= 0 && e < 1.2) flash = Math.max(flash, Math.exp(-e / 0.18) * sh.s * 0.8); }
+      const FL = [];
+      for (let k = flares.length - 1; k >= 0; k--) { const f = flares[k], e = t - f.t0; if (e > 12.5) { flares.splice(k, 1); continue; } const up = Math.min(1, e / 1.25), hang = Math.max(0, e - 1.25); FL.push([f.u + f.dir * (0.05 * up + hang * 0.0075) + 0.004 * Math.sin(t * 2), 0.62 - (0.62 - f.top) * (1 - (1 - up) ** 2) + hang * 0.024, e < 1.25 ? 0.12 : ss(0, 0.25, hang) * (1 - ss(9, 11.2, hang)) * (0.86 + 0.14 * Math.sin(t * 23) * Math.sin(t * 7.1)), e, f]); }
       const reveal = live || t > 2.2 ? 1 : ss(0, 1.6, t);
       let shake = 0;
       for (const sh of shells) { const e = t - sh.t0; if (e >= 0 && e < 0.35) shake = Math.max(shake, (1 - e / 0.35) * sh.s); }
@@ -271,18 +297,27 @@ ASCII.register("trench", (opts = {}) => {
           const u = x / ic;
           if (reveal < 1 && v > reveal * 1.15 - 0.1 + 0.08 * Math.sin(u * 17)) continue;
           const mist = 1 + 0.08 * band * Math.sin(u * 9 - t * 0.22 + 1.6 * Math.sin(v * 13 + t * 0.13)) + 0.04 * Math.sin(u * 23 + v * 7 - t * 0.5) * band;
-          const lit = mist * (1 + flash * (0.14 * sky + 0.04));
+          let fr = 0, fg2 = 0;
+          for (const f of FL) { const dx = (u - f[0]) * 1.05, dy = v - f[1], d2 = dx * dx + dy * dy, a = f[2] / (1 + d2 * 9); fr += a * (0.1 + 0.5 * ss(0.5, 0.66, v)); fg2 += f[2] * (Math.exp(-d2 * 420) * 0.8 + Math.exp(-d2 * 40) * 0.16); }
+          const lit = mist * (1 + flash * (0.14 * sky + 0.04) + fr);
           const yy = y + r0 + jy, xx = x + c0 + jx;
           if (yy < 0 || yy >= R.rows || xx < 0 || xx >= R.cols) continue;
           const j = yy * R.cols + xx;
           R.L[j] = 0.5;
-          R.CR[j] = Math.min(1, curCol[i * 3] * lit + flash * 0.05 * sky);
-          R.CG[j] = Math.min(1, curCol[i * 3 + 1] * lit + flash * 0.03 * sky);
-          R.CB[j] = Math.min(1, curCol[i * 3 + 2] * lit);
+          R.CR[j] = Math.min(1, curCol[i * 3] * lit + flash * 0.05 * sky + fg2);
+          R.CG[j] = Math.min(1, curCol[i * 3 + 1] * lit + flash * 0.03 * sky + fg2 * 0.95);
+          R.CB[j] = Math.min(1, curCol[i * 3 + 2] * lit + fg2 * 0.82);
           R.force[j] = ci;
         }
       }
+      const dotc = R.index.get("*"), co = R.index.get("'");
+      for (const f of FL) {
+        const X = Math.round(f[0] * ic) + c0, Y = Math.round(f[1] * ir) + r0, set = (x, y, l, ch) => { if (x < 0 || y < 0 || x >= R.cols || y >= R.rows) return; const j = y * R.cols + x; R.L[j] = 1; R.CR[j] = Math.min(1, R.CR[j] + l); R.CG[j] = Math.min(1, R.CG[j] + l * 0.96); R.CB[j] = Math.min(1, R.CB[j] + l * 0.86); R.force[j] = ch; };
+        if (f[2] > 0.02) { set(X, Y, 1, dotc); set(X + 1, Y, f[2], dotc); set(X, Y + 1, f[2] * 0.8, dotc); }
+        for (let k = 1; k < 16; k++) { const q = Math.sin(k * 1.7 + t * 1.3); set(X - Math.round(f[4].dir * k * 0.7 + q), Y - Math.round(k * (f[3] < 1.25 ? -1.5 : 0.8)), 0.3 * (1 - k / 16) * Math.max(0.2, f[2]), co); }
+        if (f[2] > 0.1 && f[3] > 1.25 && r() < 0.5) set(X + Math.round((r() - 0.5) * 6), Y + Math.round(r() * 7), 0.8 * f[2], co);
+      }
     },
-    reset() { shells.length = 0; scav = null; },
+    reset() { shells.length = 0; flares.length = 0; scav = null; },
   };
 });
