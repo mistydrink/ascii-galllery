@@ -1,3 +1,4 @@
+const TAG = new URL(document.currentScript.src).search;
 const REPO = "https://github.com/mistydrink/ascii-galllery";
 const EDDIE = { name: "Edward Jones", url: "https://github.com/edwardjones7/ascii-art" };
 const pieces = [
@@ -19,7 +20,8 @@ const pieces = [
 
 const $ = (id) => document.getElementById(id);
 const home = $("home"), list = $("gallery"), maker = $("maker"), viewer = $("viewer");
-const art = $("viewer-art"), title = $("viewer-name"), back = $("back"), credit = $("credit");
+let art = $("viewer-art");
+const title = $("viewer-name"), back = $("back"), credit = $("credit");
 const sourceFile = $("source-file"), sourceCode = $("source-code"), sourceCopy = $("source-copy"), sourceLink = $("source-link");
 const navGallery = $("nav-gallery"), navMaker = $("nav-maker");
 const heroCanvas = $("hero-art"), header = $("top"), skip = $("skip"), stage = $("ring-stage");
@@ -51,16 +53,24 @@ let ringSeen = false;
 new IntersectionObserver(([e]) => { ringSeen = e.isIntersecting; }).observe(stage);
 let angle = 0, vel = 0, target = null, dragging = false, hovering = false, moved = 0, lastX = 0, spin = 0, radius = 0;
 
-const threaded = "OffscreenCanvas" in window && "ImageBitmapRenderingContext" in window && (() => { try { return !!new OffscreenCanvas(1, 1).getContext("2d"); } catch { return false; } })();
+let threaded = "OffscreenCanvas" in window && "ImageBitmapRenderingContext" in window && (() => { try { return !!new OffscreenCanvas(1, 1).getContext("2d"); } catch { return false; } })();
 let worker = null, busy = false, turn = 0, sized = "", stepped = 0;
 
 const cardSize = () => ({ w: cards[0].canvas.offsetWidth, h: cards[0].canvas.offsetHeight, dpr: devicePixelRatio || 1 });
+const dropWorker = () => {
+  if (!threaded) return;
+  threaded = false; busy = false;
+  worker?.terminate(); worker = null;
+  for (const c of cards) { const fresh = c.canvas.cloneNode(); c.canvas.replaceWith(fresh); c.canvas = fresh; c.screen = null; c.drawn = false; }
+};
 const startWorker = () => {
   const size = cardSize();
   if (!size.w) return;
   sized = JSON.stringify(size);
-  worker = new Worker("ring-worker.js");
+  worker = new Worker(`ring-worker.js${TAG}`);
+  worker.onerror = dropWorker;
   worker.onmessage = ({ data }) => {
+    if (data.failed) { dropWorker(); return; }
     busy = false;
     const c = cards.find((x) => x.id === data.id);
     c.drawn = true;
@@ -175,7 +185,14 @@ const parallax = () => {
 };
 addEventListener("scroll", () => requestAnimationFrame(parallax), { passive: true });
 
-let opening = 0;
+let opening = 0, retries = 0, used = false;
+const swapArt = () => { const fresh = art.cloneNode(); art.replaceWith(fresh); art = fresh; used = false; };
+const play = (id) => {
+  live?.stop();
+  if (used && art.getContext("webgl2")?.isContextLost()) swapArt();
+  used = true;
+  live = ASCII.mount(art, id, { interactive: true, quality: 1, fps: 30, sound: true, onlost: () => { if (retries++ < 3) { swapArt(); play(id); } } });
+};
 const open = (id, push = true) => {
   const p = pieces.find((x) => x.id === id);
   if (!p) return;
@@ -201,8 +218,9 @@ const open = (id, push = true) => {
   pauseHome(true);
   live?.stop();
   live = null;
+  retries = 0;
   const ticket = ++opening;
-  requestAnimationFrame(() => setTimeout(() => { if (ticket === opening && !viewer.hidden) live = ASCII.mount(art, p.id, { interactive: true, quality: 1, fps: 30, sound: true }); }, 0));
+  requestAnimationFrame(() => setTimeout(() => { if (ticket === opening && !viewer.hidden) play(p.id); }, 0));
   back.focus();
   pushed = push;
   if (push) history.pushState({ id }, "", `#${id}`);
