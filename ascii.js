@@ -30,7 +30,7 @@
     constructor(canvas, opts) {
       this.canvas = canvas;
       this.opts = opts;
-      this.measure = document.createElement("canvas").getContext("2d");
+      this.measure = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
       this.w = 0; this.h = 0;
       this.initGL();
     }
@@ -79,7 +79,7 @@
       this.gw = gw; this.gh = gh;
       this.atlas = document.createElement("canvas");
       this.atlas.width = gw * this.chars.length; this.atlas.height = gh;
-      const a = this.atlas.getContext("2d");
+      const a = this.atlas.getContext("2d", { willReadFrequently: true });
       a.font = this.font; a.fillStyle = "#fff"; a.textBaseline = "middle";
       this.chars.forEach((c, i) => a.fillText(c, i * gw + 1, gh / 2));
       this.ramp = [...(this.opts.ramp || ".:;=+*xo%#&@")].map((c) => (c === " " ? -1 : this.index.get(c)));
@@ -87,6 +87,10 @@
       this.letters = [...msg].filter((c) => c !== " ").map((c) => this.index.get(c));
       this.glitch = [...GLITCH].map((c) => this.index.get(c));
       this.edge = [...EDGE].map((c) => this.index.get(c));
+      this.uploadAtlas();
+    }
+
+    uploadAtlas() {
       const gl = this.gl;
       gl.bindTexture(gl.TEXTURE_2D, this.atlasTex);
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
@@ -188,6 +192,8 @@ void main(){
 
     dispose() {
       const gl = this.gl;
+      if (this.fence) gl.deleteSync(this.fence);
+      this.fence = null;
       for (const t of [this.gridTex, this.atlasTex, this.frameTex]) gl.deleteTexture(t);
       gl.deleteFramebuffer(this.fbo);
     }
@@ -285,6 +291,11 @@ void main(){
       }
       const typed = this.opts.typed;
       if (typed && state && state.intro && t < 1.4) this.intro(t, typed);
+      this.present();
+    }
+
+    present() {
+      const { cols, rows, dpr, cw, ch } = this, data = this.cells;
       const gl = this.gl, W = this.canvas.width, H = this.canvas.height;
       if (this.blit && (this.surface.width !== W || this.surface.height !== H)) { this.surface.width = W; this.surface.height = H; }
       gl.bindTexture(gl.TEXTURE_2D, this.gridTex);
@@ -315,6 +326,13 @@ void main(){
       gl.uniform1f(pb.u.bloom, this.opts.bloom === false ? 0 : typeof this.opts.bloom === "number" ? this.opts.bloom : 1);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       if (this.blit) this.blit.drawImage(this.surface, 0, 0);
+      if (this.fence) gl.deleteSync(this.fence);
+      this.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+    }
+
+    get drawing() {
+      return !!this.fence && !this.gl.isContextLost() && this.gl.getSyncParameter(this.fence, this.gl.SYNC_STATUS) !== this.gl.SIGNALED;
     }
 
     intro(t, typed) {
@@ -401,6 +419,7 @@ void main(){
       if (!opts.manual) raf = requestAnimationFrame(tick);
       const ms = performance.now();
       if (paused || !visible || (!opts.manual && ms - last < 1000 / fps - 2)) return;
+      if (R.drawing) return;
       last = ms;
       if (!R.resize()) return;
       let t = now();
