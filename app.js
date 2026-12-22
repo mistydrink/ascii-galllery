@@ -50,8 +50,8 @@ const stopHero = () => { hero?.pause(true); };
 
 const N = pieces.length, STEP = 360 / N;
 let ringSeen = false;
-new IntersectionObserver(([e]) => { ringSeen = e.isIntersecting; }).observe(stage);
-let angle = 0, vel = 0, target = null, dragging = false, hovering = false, moved = 0, lastX = 0, spin = 0, radius = 0;
+new IntersectionObserver((es) => { ringSeen = es[es.length - 1].isIntersecting; }).observe(stage);
+let angle = 0, vel = 0, target = null, dragging = false, moved = 0, lastX = 0, spin = 0, radius = 0, ticked = 0, fed = 0, restarts = 0;
 
 let threaded = "OffscreenCanvas" in window && "ImageBitmapRenderingContext" in window && (() => { try { return !!new OffscreenCanvas(1, 1).getContext("2d"); } catch { return false; } })();
 let workers = [], sized = "", told = 0, turns = 0;
@@ -71,6 +71,7 @@ const showCard = ({ data }) => {
   if (c.canvas.width !== image.width || c.canvas.height !== image.height) { c.canvas.width = image.width; c.canvas.height = image.height; }
   c.screen ||= c.canvas.getContext("bitmaprenderer");
   c.screen.transferFromImageBitmap(image);
+  fed = performance.now();
 };
 const startWorkers = () => {
   const size = cardSize();
@@ -85,9 +86,12 @@ const startWorkers = () => {
     return w;
   });
 };
+const restartWorkers = () => { workers.forEach((w) => w.terminate()); workers = []; startWorkers(); told = 0; };
+let telling = false;
 const tellWorkers = (on) => {
   const now = performance.now();
-  if (on && now - told < 90) return;
+  if (on ? now - told < 90 : !telling) return;
+  telling = on;
   told = on ? now : 0;
   const f = {};
   for (const c of cards) f[c.id] = c.f;
@@ -107,14 +111,18 @@ const layout = () => {
 };
 
 const ringLoop = () => {
+  spin = requestAnimationFrame(ringLoop);
+  const now = performance.now(), dt = Math.min(0.1, (now - ticked) / 1000), k = dt * 60;
+  if (now - ticked > 1000 || !ringSeen) fed = now;
+  ticked = now;
   if (!dragging) {
     if (target !== null) {
       const d = target - angle;
-      angle += d * 0.12;
+      angle += d * (1 - 0.88 ** k);
       if (Math.abs(d) < 0.05) { angle = target; target = null; }
     } else {
-      vel *= 0.94;
-      angle += vel + (hovering || still ? 0 : 0.12);
+      vel *= 0.94 ** k;
+      angle += vel * k + (still ? 0 : 7.2 * dt);
     }
   }
   let next = null, blank = null;
@@ -130,9 +138,9 @@ const ringLoop = () => {
     if (!c.drawn && (!blank || f > blank.f)) blank = c;
     if (f > 0.25 && !(still && c.drawn)) { c.due += f * f; if (!next || c.due > next.due) next = c; }
   });
+  if (threaded && !still && now - fed > 4000) { fed = now; if (restarts++ < 5) restartWorkers(); else dropWorkers(); }
   if (threaded) tellWorkers(ringSeen);
   else if (ringSeen) { const c = blank && (turns++ % 2 || blank.f > 0.25 || !next) ? blank : next; if (c) stepCard(c); }
-  spin = requestAnimationFrame(ringLoop);
 };
 
 const startRing = () => {
@@ -158,10 +166,10 @@ stage.addEventListener("keydown", (e) => {
   if (e.key === "ArrowLeft") { e.preventDefault(); snapTo(current() - 1); }
   if (e.key === "ArrowRight") { e.preventDefault(); snapTo(current() + 1); }
 });
-stage.addEventListener("pointerenter", () => { hovering = true; });
-stage.addEventListener("pointerleave", () => { hovering = false; });
-stage.addEventListener("pointerdown", (e) => { dragging = true; moved = 0; lastX = e.clientX; target = null; vel = 0; stage.setPointerCapture(e.pointerId); });
+const letGo = () => { dragging = false; };
+stage.addEventListener("pointerdown", (e) => { if (e.button) return; dragging = true; moved = 0; lastX = e.clientX; target = null; vel = 0; stage.setPointerCapture(e.pointerId); });
 stage.addEventListener("pointermove", (e) => {
+  if (dragging && !e.buttons) letGo();
   if (!dragging) return;
   const dx = e.clientX - lastX; lastX = e.clientX; moved += Math.abs(dx);
   const d = dx * 0.22; angle += d; vel = d;
@@ -174,7 +182,9 @@ stage.addEventListener("pointerup", (e) => {
     if (el) open(el.dataset.id);
   }
 });
-stage.addEventListener("pointercancel", () => { dragging = false; });
+for (const n of ["pointercancel", "lostpointercapture"]) stage.addEventListener(n, letGo);
+addEventListener("blur", letGo);
+addEventListener("pointermove", (e) => { if (dragging && !e.buttons) letGo(); });
 list.addEventListener("keydown", (e) => {
   const c = e.target.closest(".card");
   if (c && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); open(c.dataset.id); }
@@ -252,7 +262,7 @@ const listen = () => {
     send({ type: "wheel", dy });
   }, { passive: false });
   new ResizeObserver(() => { if (playing) send({ type: "size", ...artSize() }); }).observe(art);
-  new IntersectionObserver(([e]) => { if (playing) send({ type: "pause", on: !e.isIntersecting }); }).observe(art);
+  new IntersectionObserver((es) => { if (playing) send({ type: "pause", on: !es[es.length - 1].isIntersecting }); }).observe(art);
 };
 addEventListener("pointermove", (e) => { if (playing) { if (!spot) requestAnimationFrame(() => { if (spot) send({ type: "pointer", pointer: spot }); spot = null; }); place(e); } });
 listen();
