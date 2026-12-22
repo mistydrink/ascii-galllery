@@ -54,44 +54,54 @@ new IntersectionObserver(([e]) => { ringSeen = e.isIntersecting; }).observe(stag
 let angle = 0, vel = 0, target = null, dragging = false, hovering = false, moved = 0, lastX = 0, spin = 0, radius = 0;
 
 let threaded = "OffscreenCanvas" in window && "ImageBitmapRenderingContext" in window && (() => { try { return !!new OffscreenCanvas(1, 1).getContext("2d"); } catch { return false; } })();
-let worker = null, busy = false, turn = 0, sized = "", stepped = 0;
+let workers = [], sized = "", told = 0, turns = 0;
 
-const cardSize = () => ({ w: cards[0].canvas.offsetWidth, h: cards[0].canvas.offsetHeight, dpr: devicePixelRatio || 1 });
-const dropWorker = () => {
+const cardSize = () => ({ w: cards[0].canvas.offsetWidth, h: cards[0].canvas.offsetHeight, dpr: Math.min(1.5, devicePixelRatio || 1) });
+const files = pieces.map((p) => `art/${p.id}.js`);
+const dropWorkers = () => {
   if (!threaded) return;
-  threaded = false; busy = false;
-  worker?.terminate(); worker = null;
+  threaded = false;
+  workers.forEach((w) => w.terminate());
+  workers = [];
   for (const c of cards) { const fresh = c.canvas.cloneNode(); c.canvas.replaceWith(fresh); c.canvas = fresh; c.screen = null; c.drawn = false; }
 };
-const startWorker = () => {
+const showCard = ({ data }) => {
+  if (data.type === "failed") { dropWorkers(); return; }
+  const c = cards.find((x) => x.id === data.id), { image } = data;
+  if (c.canvas.width !== image.width || c.canvas.height !== image.height) { c.canvas.width = image.width; c.canvas.height = image.height; }
+  c.screen ||= c.canvas.getContext("bitmaprenderer");
+  c.screen.transferFromImageBitmap(image);
+};
+const startWorkers = () => {
   const size = cardSize();
   if (!size.w) return;
   sized = JSON.stringify(size);
-  worker = new Worker(`ring-worker.js${TAG}`);
-  worker.onerror = dropWorker;
-  worker.onmessage = ({ data }) => {
-    if (data.failed) { dropWorker(); return; }
-    busy = false;
-    const c = cards.find((x) => x.id === data.id);
-    c.drawn = true;
-    if (!data.image) return;
-    c.canvas.width = data.image.width; c.canvas.height = data.image.height;
-    c.screen ||= c.canvas.getContext("bitmaprenderer");
-    c.screen.transferFromImageBitmap(data.image);
-  };
-  worker.postMessage({ type: "init", still, files: pieces.map((p) => `art/${p.id}.js`), cards: cards.map((c) => c.id), ...size });
+  const count = Math.max(1, Math.min(4, Math.floor((navigator.hardwareConcurrency || 4) / 2)));
+  workers = Array.from({ length: count }, (_, i) => {
+    const w = new Worker(`art-worker.js${TAG}`), mine = cards.filter((_, k) => k % count === i).map((c) => c.id);
+    w.onerror = dropWorkers;
+    w.onmessage = showCard;
+    w.postMessage({ type: "init", still, files: mine.map((id) => `art/${id}.js`), cards: mine, ...size });
+    return w;
+  });
+};
+const tellWorkers = (on) => {
+  const now = performance.now();
+  if (on && now - told < 90) return;
+  told = on ? now : 0;
+  const f = {};
+  for (const c of cards) f[c.id] = c.f;
+  workers.forEach((w) => w.postMessage({ type: "view", on, f }));
 };
 const stepCard = (c) => {
   c.due = 0;
-  stepped = performance.now();
-  if (threaded) { busy = true; worker.postMessage({ type: "step", id: c.id }); return; }
   if (!c.handle) c.handle = ASCII.mount(c.canvas, c.id, { quality: 0.4, manual: true, render: { shared: true } });
   c.handle.step();
   c.drawn = true;
 };
 
 const layout = () => {
-  if (worker) { const size = cardSize(), k = JSON.stringify(size); if (size.w && k !== sized) { sized = k; worker.postMessage({ type: "size", ...size }); cards.forEach((c) => { c.drawn = false; }); } }
+  if (workers.length) { const size = cardSize(), k = JSON.stringify(size); if (size.w && k !== sized) { sized = k; workers.forEach((w) => w.postMessage({ type: "size", ...size })); } }
   const w = list.offsetWidth;
   radius = w * (innerWidth < 700 ? 0.55 : 0.95) * Math.max(1, N / 8.5);
 };
@@ -120,17 +130,19 @@ const ringLoop = () => {
     if (!c.drawn && (!blank || f > blank.f)) blank = c;
     if (f > 0.25 && !(still && c.drawn)) { c.due += f * f; if (!next || c.due > next.due) next = c; }
   });
-  if (!busy && ringSeen && performance.now() - stepped > 22) { const c = blank && (turn++ % 2 || blank.f > 0.25 || !next) ? blank : next; if (c) stepCard(c); }
+  if (threaded) tellWorkers(ringSeen);
+  else if (ringSeen) { const c = blank && (turns++ % 2 || blank.f > 0.25 || !next) ? blank : next; if (c) stepCard(c); }
   spin = requestAnimationFrame(ringLoop);
 };
 
 const startRing = () => {
-  if (threaded && !worker) startWorker();
+  if (threaded && !workers.length) startWorkers();
   layout();
   if (!spin) spin = requestAnimationFrame(ringLoop);
 };
 const stopRing = () => {
   cancelAnimationFrame(spin); spin = 0;
+  if (threaded) tellWorkers(false);
 };
 
 const pauseHome = (on) => {
@@ -185,10 +197,69 @@ const parallax = () => {
 };
 addEventListener("scroll", () => requestAnimationFrame(parallax), { passive: true });
 
-let opening = 0, retries = 0, used = false;
-const swapArt = () => { const fresh = art.cloneNode(); art.replaceWith(fresh); art = fresh; used = false; };
+let opening = 0, retries = 0, used = false, stageWorker = null, board = null, playing = null;
+let staged = threaded && "transferControlToOffscreen" in HTMLCanvasElement.prototype;
+const swapArt = () => { const fresh = art.cloneNode(); art.replaceWith(fresh); art = fresh; used = false; board = null; listen(); };
+const artSize = () => ({ w: art.clientWidth, h: art.clientHeight, dpr: devicePixelRatio || 1 });
+const send = (m) => stageWorker?.postMessage(m);
+const again = () => { const id = playing?.id; stopStage(); swapArt(); if (id && !viewer.hidden && retries++ < 3) play(id); };
+const dropStage = () => { if (!staged) return; staged = false; stageWorker?.terminate(); stageWorker = null; again(); };
+
+const stopStage = () => { if (!playing) return; send({ type: "stop" }); playing.sfx?.close(); playing = null; };
+const heard = ({ data: m }) => {
+  if (m.type === "failed") { dropStage(); return; }
+  if (m.type === "lost") { again(); return; }
+  if (!playing || m.key !== playing.key) return;
+  if (m.type === "ready") { playing.sfx = ASCII.sound.open(m.volume); playing.wheel = m.wheel; return; }
+  playing.ends = m.ends;
+  if (!playing.sfx) return;
+  for (const n in m.loops) playing.sfx.loop(n, m.loops[n]);
+  for (const o of m.hits) playing.sfx.hit(o);
+};
+const readyStage = () => {
+  if (!staged) return;
+  if (!stageWorker) {
+    stageWorker = new Worker(`art-worker.js${TAG}`);
+    stageWorker.onerror = dropStage;
+    stageWorker.onmessage = heard;
+    send({ type: "init", still, files, dpr: devicePixelRatio || 1 });
+  }
+};
+const playStaged = (id) => {
+  readyStage();
+  if (!board) { board = art.transferControlToOffscreen(); stageWorker.postMessage({ type: "board", canvas: board }, [board]); }
+  playing = { id, key: ++opening, sfx: null, wheel: false, ends: null };
+  send({ type: "play", id, key: playing.key, ...artSize() });
+  return { stop: stopStage, pause(on) { send({ type: "pause", on }); } };
+};
+
+let grip = null, spot = null;
+const place = (e) => {
+  const b = art.getBoundingClientRect();
+  if (b.width) spot = { x: (e.clientX - b.left - b.width / 2) / (b.width / 2), y: (e.clientY - b.top - b.height / 2) / (b.height / 2), on: true };
+};
+const listen = () => {
+  art.addEventListener("pointerdown", (e) => { if (!playing) return; grip = { x: e.clientX, y: e.clientY, far: 0 }; art.setPointerCapture(e.pointerId); place(e); send({ type: "pointer", pointer: spot }); spot = null; send({ type: "drag", down: true, dx: 0, dy: 0 }); });
+  art.addEventListener("pointermove", (e) => { if (!playing || !grip) return; const dx = e.clientX - grip.x, dy = e.clientY - grip.y; grip.x = e.clientX; grip.y = e.clientY; grip.far += Math.abs(dx) + Math.abs(dy); send({ type: "drag", down: true, dx, dy }); });
+  const up = () => { if (!grip) return; send({ type: "drag", down: false, dx: 0, dy: 0 }); if (grip.far < 6) send({ type: "click" }); grip = null; };
+  art.addEventListener("pointerup", up);
+  art.addEventListener("pointercancel", up);
+  art.addEventListener("wheel", (e) => {
+    if (!playing?.wheel) return;
+    const dy = e.deltaY * (e.deltaMode === 1 ? 32 : 1), [start, end] = playing.ends || [false, false];
+    if ((dy > 0 && end) || (dy < 0 && start)) return;
+    e.preventDefault();
+    send({ type: "wheel", dy });
+  }, { passive: false });
+  new ResizeObserver(() => { if (playing) send({ type: "size", ...artSize() }); }).observe(art);
+  new IntersectionObserver(([e]) => { if (playing) send({ type: "pause", on: !e.isIntersecting }); }).observe(art);
+};
+addEventListener("pointermove", (e) => { if (playing) { if (!spot) requestAnimationFrame(() => { if (spot) send({ type: "pointer", pointer: spot }); spot = null; }); place(e); } });
+listen();
+
 const play = (id) => {
   live?.stop();
+  if (staged) { live = playStaged(id); return; }
   if (used && art.getContext("webgl2")?.isContextLost()) swapArt();
   used = true;
   live = ASCII.mount(art, id, { interactive: true, quality: 1, fps: 30, sound: true, onlost: () => { if (retries++ < 3) { swapArt(); play(id); } } });
@@ -280,3 +351,4 @@ addEventListener("popstate", route);
 addEventListener("hashchange", route);
 
 (document.fonts?.ready || Promise.resolve()).then(route);
+setTimeout(readyStage, 1500);
