@@ -337,6 +337,7 @@ ASCII.register("cosmos", (opts = {}) => {
       zt = Math.max(0, Math.min(LAST, zt + dy * 0.0022));
       return true;
     },
+    ends: () => [zt <= 0, zt >= LAST],
     reset() { z = 0; zt = 0; },
     frame(R, t, st) {
       n = 0; g = 0;
